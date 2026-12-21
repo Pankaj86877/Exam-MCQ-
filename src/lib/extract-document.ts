@@ -54,18 +54,26 @@ export async function extractTextFromBuffer(
       extractedText = doc.getBody();
     }
   } else {
-    const { PDFParse } = await import("pdf-parse");
-    const parser = new PDFParse(new Uint8Array(dataBuffer));
-    const pdfData = await parser.getText();
+    // Primary PDF extraction via unpdf (serverless-safe, no @napi-rs/canvas or worker path needed)
+    const { extractText } = await import("unpdf");
+    const pdfData = await extractText(new Uint8Array(dataBuffer), {
+      mergePages: true,
+    });
     extractedText = pdfData.text || "";
 
-    // Hybrid OCR fallback: if selectable text is missing/minimal, run Tesseract.js on rendered pages
+    // Hybrid OCR fallback ONLY for scanned PDFs with minimal selectable text
     if (extractedText.replace(/\s+/g, "").length < 80) {
-      const { ocrScannedPdf } = await import("@/lib/ocr");
-      const ocrResult = await ocrScannedPdf(parser, 15, "eng");
-      if (ocrResult.text.trim().length > extractedText.trim().length) {
-        extractedText = ocrResult.text;
-        ocrUsed = true;
+      try {
+        const { PDFParse } = await import("pdf-parse");
+        const parser = new PDFParse(new Uint8Array(dataBuffer));
+        const { ocrScannedPdf } = await import("@/lib/ocr");
+        const ocrResult = await ocrScannedPdf(parser, 15, "eng");
+        if (ocrResult.text.trim().length > extractedText.trim().length) {
+          extractedText = ocrResult.text;
+          ocrUsed = true;
+        }
+      } catch (ocrErr) {
+        console.warn("Scanned PDF OCR fallback unavailable:", ocrErr);
       }
     }
   }
