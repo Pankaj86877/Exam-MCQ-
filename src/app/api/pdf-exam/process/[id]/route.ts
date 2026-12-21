@@ -27,12 +27,52 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       data: { status: "PROCESSING" }
     });
 
-    // 2. Read PDF file and extract text
+    // 2. Read uploaded file and extract text (PDF, DOCX, or DOC)
     const fullPath = path.join(process.cwd(), "public", pdfDoc.filePath);
     const dataBuffer = await fs.readFile(fullPath);
-    const parser = new pdfParse(new Uint8Array(dataBuffer));
-    const pdfData = await parser.getText();
-    const extractedText = pdfData.text;
+    const ext = path.extname(pdfDoc.filePath).toLowerCase();
+
+    let extractedText = "";
+
+    if (ext === ".docx") {
+      const mammoth = await import("mammoth");
+      const result = await mammoth.extractRawText({ buffer: dataBuffer });
+      extractedText = result.value;
+    } else if (ext === ".doc") {
+      const isRtf = dataBuffer.subarray(0, 5).toString("ascii") === "{\\rtf";
+      if (isRtf) {
+        // Basic RTF-to-text fallback for .doc files saved in RTF format
+        extractedText = dataBuffer
+          .toString("utf8")
+          .replace(/\\par[d]?/g, "\n")
+          .replace(/\\tab/g, "\t")
+          .replace(/\\'[0-9a-fA-F]{2}/g, " ")
+          .replace(/\\[a-z]+-?\d* ?/g, "")
+          .replace(/[{}]/g, "")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim();
+      } else {
+        const WordExtractor = (await import("word-extractor")).default;
+        const extractor = new WordExtractor();
+        const doc = await extractor.extract(dataBuffer);
+        extractedText = doc.getBody();
+      }
+    } else {
+      const parser = new pdfParse(new Uint8Array(dataBuffer));
+      const pdfData = await parser.getText();
+      extractedText = pdfData.text;
+    }
+
+    if (!extractedText || !extractedText.trim()) {
+      await prisma.pdfDocument.update({
+        where: { id },
+        data: { status: "ERROR" },
+      });
+      return NextResponse.json(
+        { message: "No readable text found in the uploaded document." },
+        { status: 400 }
+      );
+    }
 
     // 3. AI Extraction
     const { createOpenAI } = await import("@ai-sdk/openai");
@@ -43,7 +83,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const prompt = `
       You are an expert AI parser for Indian Banking Exams.
-      I will provide you with the raw extracted text from a PDF question paper.
+      I will provide you with the raw extracted text from a question paper document (PDF/DOC/DOCX).
       Your job is to parse this text and extract all the multiple-choice questions into a strict JSON structure.
       
       You must respond ONLY with valid JSON. Do not include any markdown formatting like \`\`\`json or \`\`\`. Just raw JSON.

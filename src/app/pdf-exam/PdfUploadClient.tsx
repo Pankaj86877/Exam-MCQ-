@@ -31,10 +31,20 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
     }
   };
 
+  const ALLOWED_EXTENSIONS = [".pdf", ".doc", ".docx"];
+  const ALLOWED_MIME_TYPES = [
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ];
+
   const validateAndSetFile = (selectedFile: File) => {
     setError("");
-    if (selectedFile.type !== "application/pdf") {
-      setError("Please upload a valid PDF file.");
+    const lowerName = selectedFile.name.toLowerCase();
+    const hasAllowedExt = ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+    const hasAllowedMime = ALLOWED_MIME_TYPES.includes(selectedFile.type);
+    if (!hasAllowedExt && !hasAllowedMime) {
+      setError("Please upload a valid PDF, DOC, or DOCX file.");
       return;
     }
     if (selectedFile.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
@@ -100,7 +110,8 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
       });
       
       if (!processRes.ok) {
-        throw new Error("Failed to process the PDF.");
+        const errData = await processRes.json().catch(() => ({}));
+        throw new Error(errData.message || "Failed to process the document.");
       }
       
       setProcessingStage(5); // Done
@@ -138,14 +149,14 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
           <div className="text-center">
             <h1 className="text-4xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Turn Any Question Paper Into a Real Exam</h1>
             <p className="text-lg text-slate-500 dark:text-slate-400 mt-4 max-w-2xl mx-auto">
-              Upload a question-paper PDF and BankPrepAI will extract the questions, organize them, and convert the paper into an interactive computer-based test.
+              Upload a question-paper PDF or Word document (DOC / DOCX) and BankPrepAI will extract the questions, organize them, and convert the paper into an interactive computer-based test.
             </p>
           </div>
           
           <Card className="border-2 shadow-sm">
             <CardHeader className="text-center pb-4">
               <CardTitle>Upload Question Paper</CardTitle>
-              <CardDescription>Supported formats: PDF (Max {MAX_FILE_SIZE_MB}MB)</CardDescription>
+              <CardDescription>Supported formats: PDF, DOC, DOCX (Max {MAX_FILE_SIZE_MB}MB)</CardDescription>
             </CardHeader>
             <CardContent>
               {error && (
@@ -169,13 +180,13 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept=".pdf"
+                      accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                       onChange={handleChange}
                       className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                     />
                     <UploadCloud className="w-12 h-12 text-slate-400 mb-4" />
                     <div className="text-lg font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Drag & drop your PDF here
+                      Drag & drop your PDF, DOC, or DOCX here
                     </div>
                     <p className="text-sm text-slate-500 dark:text-slate-400">
                       or click to browse files
@@ -211,8 +222,8 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
                   <h3 className="text-xl font-semibold mb-8">Processing your question paper...</h3>
                   
                   <div className="w-full max-w-sm space-y-4">
-                    <ProcessingStep title="PDF uploaded" active={processingStage >= 1} done={processingStage > 1} />
-                    <ProcessingStep title="Reading PDF" active={processingStage >= 2} done={processingStage > 2} />
+                    <ProcessingStep title="Document uploaded" active={processingStage >= 1} done={processingStage > 1} />
+                    <ProcessingStep title="Reading document" active={processingStage >= 2} done={processingStage > 2} />
                     <ProcessingStep title="Extracting text & identifying options" active={processingStage >= 3} done={processingStage > 4} spinner={processingStage >= 2 && processingStage < 5} />
                     <ProcessingStep title="Validating extraction" active={processingStage >= 5} done={processingStage >= 5} />
                   </div>
