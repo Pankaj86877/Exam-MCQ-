@@ -4,16 +4,20 @@ import { getOrCreateGuestUser } from "@/lib/guest";
 import fs from "fs/promises";
 import path from "path";
 
-const ALLOWED_EXTENSIONS = [".pdf", ".doc", ".docx"];
+const ALLOWED_EXTENSIONS = [".pdf", ".doc", ".docx", ".png", ".jpg", ".jpeg", ".webp"];
 const ALLOWED_MIME_TYPES = [
   "application/pdf",
   "application/msword",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
 ];
 
 function hasValidMagicBytes(ext: string, buffer: Buffer): boolean {
   if (ext === ".pdf") {
-    return buffer.subarray(0, 4).toString("ascii") === "%PDF";
+    // ISO 32000-1 allows the %PDF header anywhere within the first 1024 bytes
+    return buffer.subarray(0, 1024).toString("latin1").includes("%PDF");
   }
   if (ext === ".docx") {
     // DOCX is a ZIP container starting with PK\x03\x04 (or empty/spanned PK\x05\x06)
@@ -28,6 +32,23 @@ function hasValidMagicBytes(ext: string, buffer: Buffer): boolean {
       buffer[3] === 0xe0;
     const isRtf = buffer.subarray(0, 5).toString("ascii") === "{\\rtf";
     return isOle2 || isRtf;
+  }
+  if (ext === ".png") {
+    return (
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47
+    );
+  }
+  if (ext === ".jpg" || ext === ".jpeg") {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (ext === ".webp") {
+    return (
+      buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buffer.subarray(8, 12).toString("ascii") === "WEBP"
+    );
   }
   return false;
 }
@@ -49,7 +70,7 @@ export async function POST(req: Request) {
 
     if (!hasAllowedExt && !hasAllowedMime) {
       return NextResponse.json(
-        { message: "File must be a PDF, DOC, or DOCX document" },
+        { message: "File must be a PDF, DOC, DOCX, PNG, JPG, or WebP file." },
         { status: 400 }
       );
     }
@@ -58,13 +79,16 @@ export async function POST(req: Request) {
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    const resolvedExt = hasAllowedExt
-      ? ext
-      : file.type === "application/pdf"
-      ? ".pdf"
-      : file.type === "application/msword"
-      ? ".doc"
-      : ".docx";
+    const mimeToExt: Record<string, string> = {
+      "application/pdf": ".pdf",
+      "application/msword": ".doc",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+      "image/png": ".png",
+      "image/jpeg": ".jpg",
+      "image/webp": ".webp",
+    };
+
+    const resolvedExt = hasAllowedExt ? ext : mimeToExt[file.type] || ".pdf";
 
     if (!hasValidMagicBytes(resolvedExt, buffer)) {
       return NextResponse.json(

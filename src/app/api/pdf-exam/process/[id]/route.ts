@@ -4,44 +4,55 @@ import fs from "fs/promises";
 import path from "path";
 import { PDFParse as pdfParse } from "pdf-parse";
 import { generateText } from "ai";
+import { ocrImageBuffer, ocrScannedPdf } from "@/lib/ocr";
+import {
+  chunkTextByLines,
+  parseMcqsDeterministically,
+  parseOrSalvageQuestionsJson,
+  type ParsedQuestion,
+} from "@/lib/mcq-parser";
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+
+export async function POST(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+
   try {
-    const { id } = await params;
-
     const pdfDoc = await prisma.pdfDocument.findUnique({
-      where: { id }
+      where: { id },
     });
 
     if (!pdfDoc) {
       return NextResponse.json({ message: "Document not found" }, { status: 404 });
     }
 
-    if (!process.env.OPENROUTER_API_KEY) {
-      return NextResponse.json({ message: "OPENROUTER_API_KEY is not configured." }, { status: 500 });
-    }
-
     // 1. Update status
     await prisma.pdfDocument.update({
       where: { id },
-      data: { status: "PROCESSING" }
+      data: { status: "PROCESSING" },
     });
 
-    // 2. Read uploaded file and extract text (PDF, DOCX, or DOC)
+    // 2. Hybrid Text Extraction (PDF / DOCX / DOC / Images + Tesseract.js OCR fallback)
     const fullPath = path.join(process.cwd(), "public", pdfDoc.filePath);
     const dataBuffer = await fs.readFile(fullPath);
     const ext = path.extname(pdfDoc.filePath).toLowerCase();
 
     let extractedText = "";
+    let ocrUsed = false;
 
-    if (ext === ".docx") {
+    if (IMAGE_EXTENSIONS.has(ext)) {
+      extractedText = await ocrImageBuffer(dataBuffer, "eng");
+      ocrUsed = true;
+    } else if (ext === ".docx") {
       const mammoth = await import("mammoth");
       const result = await mammoth.extractRawText({ buffer: dataBuffer });
       extractedText = result.value;
     } else if (ext === ".doc") {
       const isRtf = dataBuffer.subarray(0, 5).toString("ascii") === "{\\rtf";
       if (isRtf) {
-        // Basic RTF-to-text fallback for .doc files saved in RTF format
         extractedText = dataBuffer
           .toString("utf8")
           .replace(/\\par[d]?/g, "\n")
@@ -60,7 +71,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     } else {
       const parser = new pdfParse(new Uint8Array(dataBuffer));
       const pdfData = await parser.getText();
-      extractedText = pdfData.text;
+      extractedText = pdfData.text || "";
+
+      // Hybrid OCR fallback: if selectable text is missing/minimal, run Tesseract.js on rendered pages
+      if (extractedText.replace(/\s+/g, "").length < 80) {
+        const ocrResult = await ocrScannedPdf(parser, 15, "eng");
+        if (ocrResult.text.trim().length > extractedText.trim().length) {
+          extractedText = ocrResult.text;
+          ocrUsed = true;
+        }
+      }
     }
 
     if (!extractedText || !extractedText.trim()) {
@@ -74,85 +94,141 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       );
     }
 
-    // 3. AI Extraction
-    const { createOpenAI } = await import("@ai-sdk/openai");
-    const openrouter = createOpenAI({
-      baseURL: 'https://openrouter.ai/api/v1',
-      apiKey: process.env.OPENROUTER_API_KEY,
-    });
+    // 3. Fast deterministic MCQ extraction first (zero truncation, handles 100+ questions instantly)
+    let questions: ParsedQuestion[] = parseMcqsDeterministically(extractedText);
+    let parserUsed = "deterministic";
 
-    const prompt = `
-      You are an expert AI parser for Indian Banking Exams.
-      I will provide you with the raw extracted text from a question paper document (PDF/DOC/DOCX).
-      Your job is to parse this text and extract all the multiple-choice questions into a strict JSON structure.
-      
-      You must respond ONLY with valid JSON. Do not include any markdown formatting like \`\`\`json or \`\`\`. Just raw JSON.
-      
-      The JSON must follow this exact structure:
-      {
-        "questions": [
-          {
-            "questionNumber": 1,
-            "text": "Question text here",
-            "options": [
-              { "label": "A", "text": "Option 1" },
-              { "label": "B", "text": "Option 2" }
-            ],
-            "correctAnswer": "A", // Or null
-            "explanation": "Explanation here", // Or null
-            "section": "Quantitative Aptitude",
-            "topic": "Percentage",
-            "difficulty": "EASY", // "EASY", "MODERATE", or "HARD"
-            "confidence": 0.9 // 0.0 to 1.0
+    // 4. Chunked AI fallback ONLY when the deterministic parser finds fewer than 2 questions
+    if (questions.length < 2 && process.env.OPENROUTER_API_KEY) {
+      parserUsed = "ai-chunked";
+      const { createOpenAI } = await import("@ai-sdk/openai");
+      const openrouter = createOpenAI({
+        baseURL: "https://openrouter.ai/api/v1",
+        apiKey: process.env.OPENROUTER_API_KEY,
+      });
+
+      const candidateModels = [
+        ...(process.env.OPENROUTER_MODEL ? [process.env.OPENROUTER_MODEL] : []),
+        "inclusionai/ling-3.0-flash",
+        "nvidia/nemotron-3.5-lightning:free",
+        "google/gemini-2.5-flash-lite",
+      ];
+
+      // Process up to 5 chunks (~15,000 chars) so responses stay small and fast
+      const chunks = chunkTextByLines(extractedText, 3000).slice(0, 5);
+      const aiQuestions: ParsedQuestion[] = [];
+      let lastModelError: unknown = null;
+
+      for (const chunk of chunks) {
+        const prompt = `Extract all multiple-choice questions from the text below.
+Respond ONLY with valid raw JSON (no markdown, no code fences, no comments):
+{"questions":[{"questionNumber":1,"text":"...","options":[{"label":"A","text":"..."},{"label":"B","text":"..."}],"correctAnswer":null,"explanation":null,"section":"General","topic":"General","difficulty":"MODERATE","confidence":0.85}]}
+
+TEXT:
+${chunk}`;
+
+        let chunkParsed: ParsedQuestion[] = [];
+        for (const modelId of candidateModels) {
+          try {
+            const result = await generateText({
+              model: openrouter.chat(modelId),
+              maxOutputTokens: 3000,
+              prompt,
+            });
+            chunkParsed = parseOrSalvageQuestionsJson(result.text || "");
+            if (chunkParsed.length > 0) break;
+          } catch (err) {
+            lastModelError = err;
+            console.warn(`OpenRouter model ${modelId} failed on chunk:`, err);
           }
-        ]
+        }
+        aiQuestions.push(...chunkParsed);
       }
 
-      RAW TEXT:
-      ${extractedText.substring(0, 15000)}
-    `;
+      if (aiQuestions.length > 0) {
+        questions = aiQuestions;
+      } else if (questions.length === 0 && lastModelError) {
+        throw lastModelError;
+      }
+    }
 
-    const { text } = await generateText({
-      model: openrouter('inclusionai/ling-3.0-flash-vl'),
-      prompt: prompt,
-    });
-    
-    // Clean up potential markdown formatting that the model might sneak in
-    const jsonString = text.trim().replace(/^```json/, '').replace(/^```/, '').replace(/```$/, '').trim();
-    
-    const object = JSON.parse(jsonString);
+    if (questions.length === 0) {
+      await prisma.pdfDocument.update({
+        where: { id },
+        data: { status: "ERROR" },
+      });
+      return NextResponse.json(
+        {
+          message:
+            "No multiple-choice questions could be detected in the uploaded document.",
+        },
+        { status: 400 }
+      );
+    }
 
-    // 4. Save Extracted Questions to DB
-    for (const q of object.questions) {
+    // 5. Save Extracted Questions to DB
+    for (let i = 0; i < questions.length; i++) {
+      const q = questions[i];
+      const questionNumber =
+        typeof q.questionNumber === "number" ? q.questionNumber : i + 1;
+      const questionText = String(q.text || "").trim();
+      const confidence =
+        typeof q.confidence === "number" ? q.confidence : ocrUsed ? 0.75 : 0.85;
+      const adjustedConfidence = ocrUsed ? Math.min(confidence, 0.82) : confidence;
+
+      const normalized: ParsedQuestion = {
+        questionNumber,
+        text: questionText,
+        options: Array.isArray(q.options) ? q.options : [],
+        correctAnswer: q.correctAnswer ?? null,
+        explanation: q.explanation ?? null,
+        section: q.section || "General",
+        topic: q.topic || "General",
+        difficulty:
+          q.difficulty === "EASY" ||
+          q.difficulty === "MODERATE" ||
+          q.difficulty === "HARD"
+            ? q.difficulty
+            : "MODERATE",
+        confidence: adjustedConfidence,
+      };
+
       await prisma.pdfExtractedQuestion.create({
         data: {
           pdfDocumentId: id,
-          questionNumber: q.questionNumber,
-          rawText: q.text,
-          parsedJson: JSON.stringify(q),
-          confidence: q.confidence,
-          status: q.confidence < 0.8 ? "UNVERIFIED" : "VERIFIED"
-        }
+          questionNumber,
+          rawText: questionText,
+          parsedJson: JSON.stringify(normalized),
+          confidence: adjustedConfidence,
+          status: adjustedConfidence < 0.8 ? "UNVERIFIED" : "VERIFIED",
+        },
       });
     }
 
-    // 5. Update Status
+    // 6. Update Status
     await prisma.pdfDocument.update({
       where: { id },
-      data: { status: "REVIEW_PENDING" }
+      data: { status: "REVIEW_PENDING" },
     });
 
-    return NextResponse.json({ message: "Processed successfully", count: object.questions.length });
-
-  } catch (error: any) {
+    return NextResponse.json({
+      message: "Processed successfully",
+      count: questions.length,
+      ocrUsed,
+      parserUsed,
+    });
+  } catch (error: unknown) {
     console.error("PDF Process error:", error);
-    
-    const { id } = await params;
-    await prisma.pdfDocument.update({
-      where: { id },
-      data: { status: "ERROR" }
-    });
 
-    return NextResponse.json({ message: error.message || "Internal server error" }, { status: 500 });
+    await prisma.pdfDocument
+      .update({
+        where: { id },
+        data: { status: "ERROR" },
+      })
+      .catch(() => {});
+
+    const message =
+      error instanceof Error ? error.message : "Internal server error";
+    return NextResponse.json({ message }, { status: 500 });
   }
 }

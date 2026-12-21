@@ -49,3 +49,4 @@ next-env.d.ts
 /prisma/*.db-shm
 /public/uploads/
 /models.json
+/*.traineddata

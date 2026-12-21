@@ -31,11 +31,14 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
     }
   };
 
-  const ALLOWED_EXTENSIONS = [".pdf", ".doc", ".docx"];
+  const ALLOWED_EXTENSIONS = [".pdf", ".doc", ".docx", ".png", ".jpg", ".jpeg", ".webp"];
   const ALLOWED_MIME_TYPES = [
     "application/pdf",
     "application/msword",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "image/png",
+    "image/jpeg",
+    "image/webp",
   ];
 
   const validateAndSetFile = (selectedFile: File) => {
@@ -44,7 +47,7 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
     const hasAllowedExt = ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
     const hasAllowedMime = ALLOWED_MIME_TYPES.includes(selectedFile.type);
     if (!hasAllowedExt && !hasAllowedMime) {
-      setError("Please upload a valid PDF, DOC, or DOCX file.");
+      setError("Please upload a valid PDF, DOC, DOCX, PNG, JPG, or WebP file.");
       return;
     }
     if (selectedFile.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
@@ -96,7 +99,8 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
       });
       
       if (!uploadRes.ok) {
-        throw new Error("Failed to upload the file.");
+        const errData = await uploadRes.json().catch(() => ({}));
+        throw new Error(errData.message || "Failed to upload the file.");
       }
       
       const uploadData = await uploadRes.json();
@@ -149,14 +153,14 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
           <div className="text-center">
             <h1 className="text-4xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Turn Any Question Paper Into a Real Exam</h1>
             <p className="text-lg text-slate-500 dark:text-slate-400 mt-4 max-w-2xl mx-auto">
-              Upload a question-paper PDF or Word document (DOC / DOCX) and BankPrepAI will extract the questions, organize them, and convert the paper into an interactive computer-based test.
+              Upload a question-paper PDF, Word document (DOC / DOCX), or scanned image — BankPrepAI uses hybrid text extraction + Tesseract.js OCR to convert it into an interactive computer-based test.
             </p>
           </div>
           
           <Card className="border-2 shadow-sm">
             <CardHeader className="text-center pb-4">
               <CardTitle>Upload Question Paper</CardTitle>
-              <CardDescription>Supported formats: PDF, DOC, DOCX (Max {MAX_FILE_SIZE_MB}MB)</CardDescription>
+              <CardDescription>Supported formats: PDF, DOC, DOCX, PNG, JPG, WebP (Max {MAX_FILE_SIZE_MB}MB) • Scanned papers use Tesseract.js OCR</CardDescription>
             </CardHeader>
             <CardContent>
               {error && (
@@ -180,13 +184,13 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                      accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/webp"
                       onChange={handleChange}
                       className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                     />
                     <UploadCloud className="w-12 h-12 text-slate-400 mb-4" />
                     <div className="text-lg font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Drag & drop your PDF, DOC, or DOCX here
+                      Drag & drop your PDF, DOC, DOCX, or image here
                     </div>
                     <p className="text-sm text-slate-500 dark:text-slate-400">
                       or click to browse files
