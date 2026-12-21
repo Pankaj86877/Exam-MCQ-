@@ -101,8 +101,21 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
       });
       
       if (!uploadRes.ok) {
-        const errData = await uploadRes.json().catch(() => ({}));
-        throw new Error(errData.message || "Failed to upload the file.");
+        if (uploadRes.status === 413) {
+          throw new Error(
+            "File is too large for Vercel's 4.5 MB serverless upload limit. Use a smaller file or upload on localhost."
+          );
+        }
+        const rawText = await uploadRes.text().catch(() => "");
+        let serverMessage = "";
+        try {
+          serverMessage = JSON.parse(rawText).message || "";
+        } catch {
+          serverMessage = rawText.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+        }
+        throw new Error(
+          serverMessage || `Upload failed (HTTP ${uploadRes.status}).`
+        );
       }
       
       const uploadData = await uploadRes.json();

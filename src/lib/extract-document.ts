@@ -1,7 +1,5 @@
-import { PDFParse as pdfParse } from "pdf-parse";
 import { generateText } from "ai";
 import prisma from "@/lib/prisma";
-import { ocrImageBuffer, ocrScannedPdf } from "@/lib/ocr";
 import {
   chunkTextByLines,
   parseMcqsDeterministically,
@@ -30,6 +28,7 @@ export async function extractTextFromBuffer(
   let ocrUsed = false;
 
   if (IMAGE_EXTENSIONS.has(normalizedExt)) {
+    const { ocrImageBuffer } = await import("@/lib/ocr");
     extractedText = await ocrImageBuffer(dataBuffer, "eng");
     ocrUsed = true;
   } else if (normalizedExt === ".docx") {
@@ -55,12 +54,14 @@ export async function extractTextFromBuffer(
       extractedText = doc.getBody();
     }
   } else {
-    const parser = new pdfParse(new Uint8Array(dataBuffer));
+    const { PDFParse } = await import("pdf-parse");
+    const parser = new PDFParse(new Uint8Array(dataBuffer));
     const pdfData = await parser.getText();
     extractedText = pdfData.text || "";
 
     // Hybrid OCR fallback: if selectable text is missing/minimal, run Tesseract.js on rendered pages
     if (extractedText.replace(/\s+/g, "").length < 80) {
+      const { ocrScannedPdf } = await import("@/lib/ocr");
       const ocrResult = await ocrScannedPdf(parser, 15, "eng");
       if (ocrResult.text.trim().length > extractedText.trim().length) {
         extractedText = ocrResult.text;
