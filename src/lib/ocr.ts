@@ -21,7 +21,7 @@ export async function ocrImageBuffer(
   imageBuffer: Buffer | Uint8Array,
   lang = "eng"
 ): Promise<string> {
-  const worker = await createWorker(lang);
+  const worker = await createWorker(lang, undefined, { cachePath: "/tmp" });
   try {
     const buffer = Buffer.isBuffer(imageBuffer)
       ? imageBuffer
@@ -55,7 +55,7 @@ export async function ocrScannedPdf(
   const pagesToProcess = Math.min(totalPages, maxPages);
   const texts: string[] = [];
 
-  const worker = await createWorker(lang);
+  const worker = await createWorker(lang, undefined, { cachePath: "/tmp" });
   try {
     for (let pageNum = 1; pageNum <= pagesToProcess; pageNum++) {
       const result =

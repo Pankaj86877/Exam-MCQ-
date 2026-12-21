@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getOrCreateGuestUser } from "@/lib/guest";
+import { extractAndSaveQuestions } from "@/lib/extract-document";
 import fs from "fs/promises";
 import path from "path";
 
@@ -16,15 +17,12 @@ const ALLOWED_MIME_TYPES = [
 
 function hasValidMagicBytes(ext: string, buffer: Buffer): boolean {
   if (ext === ".pdf") {
-    // ISO 32000-1 allows the %PDF header anywhere within the first 1024 bytes
     return buffer.subarray(0, 1024).toString("latin1").includes("%PDF");
   }
   if (ext === ".docx") {
-    // DOCX is a ZIP container starting with PK\x03\x04 (or empty/spanned PK\x05\x06)
     return buffer[0] === 0x50 && buffer[1] === 0x4b;
   }
   if (ext === ".doc") {
-    // Legacy binary Word OLE2 header D0 CF 11 E0, or RTF "{\rtf" saved with .doc extension
     const isOle2 =
       buffer[0] === 0xd0 &&
       buffer[1] === 0xcf &&
@@ -54,6 +52,8 @@ function hasValidMagicBytes(ext: string, buffer: Buffer): boolean {
 }
 
 export async function POST(req: Request) {
+  let createdDocId: string | null = null;
+
   try {
     const guestUser = await getOrCreateGuestUser();
 
@@ -75,7 +75,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // Convert file to buffer and save to public/uploads
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
@@ -97,37 +96,62 @@ export async function POST(req: Request) {
       );
     }
 
-    const uploadsDir = path.join(process.cwd(), "public", "uploads");
-    await fs.mkdir(uploadsDir, { recursive: true });
-
-    // Generate unique filename preserving the validated extension
     const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
     const sanitizedName = file.name.replace(/[^a-zA-Z0-9.-]/g, "_");
     const filenameWithExt = sanitizedName.toLowerCase().endsWith(resolvedExt)
       ? sanitizedName
       : `${sanitizedName}${resolvedExt}`;
     const filename = `${uniqueSuffix}-${filenameWithExt}`;
-    const filePath = path.join(uploadsDir, filename);
 
-    await fs.writeFile(filePath, buffer);
+    // Save to public/uploads only when running on a writable local filesystem (skip on Vercel serverless)
+    let storedPath = `in-memory:${filename}`;
+    if (process.env.VERCEL !== "1") {
+      try {
+        const uploadsDir = path.join(process.cwd(), "public", "uploads");
+        await fs.mkdir(uploadsDir, { recursive: true });
+        await fs.writeFile(path.join(uploadsDir, filename), buffer);
+        storedPath = `/uploads/${filename}`;
+      } catch (fsErr) {
+        console.warn("Skipping disk write (read-only filesystem):", fsErr);
+      }
+    }
 
-    // Save to database
     const pdfDoc = await prisma.pdfDocument.create({
       data: {
         userId: guestUser.id,
         fileName: file.name,
-        filePath: `/uploads/${filename}`,
+        filePath: storedPath,
         status: "UPLOADED",
-      }
+      },
     });
+    createdDocId = pdfDoc.id;
 
-    return NextResponse.json({ 
-      message: "File uploaded successfully",
-      documentId: pdfDoc.id
-    }, { status: 200 });
+    // Extract questions immediately from the in-memory Buffer so Vercel never depends on shared disk/tmp
+    const result = await extractAndSaveQuestions(pdfDoc.id, buffer, resolvedExt);
 
-  } catch (error: any) {
-    console.error("Upload error:", error);
-    return NextResponse.json({ message: "Internal server error" }, { status: 500 });
+    return NextResponse.json(
+      {
+        message: "File uploaded and processed successfully",
+        documentId: pdfDoc.id,
+        processed: true,
+        ...result,
+      },
+      { status: 200 }
+    );
+  } catch (error: unknown) {
+    console.error("Upload/process error:", error);
+
+    if (createdDocId) {
+      await prisma.pdfDocument
+        .update({
+          where: { id: createdDocId },
+          data: { status: "ERROR" },
+        })
+        .catch(() => {});
+    }
+
+    const message =
+      error instanceof Error ? error.message : "Internal server error";
+    return NextResponse.json({ message }, { status: 500 });
   }
 }

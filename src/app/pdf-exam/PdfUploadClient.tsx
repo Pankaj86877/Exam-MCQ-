@@ -107,20 +107,24 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
       
       const uploadData = await uploadRes.json();
       const documentId = uploadData.documentId;
-      
-      // 2. Start Processing Pipeline
-      setProcessingStage(2); // Reading PDF
-      
-      const processRes = await fetch(`/api/pdf-exam/process/${documentId}`, {
-        method: "POST",
-      });
-      
-      if (!processRes.ok) {
-        const errData = await processRes.json().catch(() => ({}));
-        throw new Error(errData.message || "Failed to process the document.");
+
+      if (uploadData.processed) {
+        setProcessingStage(5); // Upload API already extracted questions in memory
+      } else {
+        // 2. Fallback: trigger separate processing route if not already processed
+        setProcessingStage(2);
+
+        const processRes = await fetch(`/api/pdf-exam/process/${documentId}`, {
+          method: "POST",
+        });
+
+        if (!processRes.ok) {
+          const errData = await processRes.json().catch(() => ({}));
+          throw new Error(errData.message || "Failed to process the document.");
+        }
+
+        setProcessingStage(5); // Done
       }
-      
-      setProcessingStage(5); // Done
       
       // 3. Redirect to Review Screen
       setTimeout(() => {
