@@ -47,9 +47,7 @@ export async function POST(req: Request) {
     `;
 
     const { object } = await generateObject({
-      model: openrouter('inclusionai/ling-3.0-flash-vl:free', {
-        // Some models might not support strict structured output perfectly, but we'll enforce schema
-      }),
+      model: openrouter('inclusionai/ling-3.0-flash-vl:free'),
       schema: z.object({
         questions: z.array(z.object({
           text: z.string().describe("The question text"),

@@ -5,7 +5,7 @@ import prisma from "@/lib/prisma";
 import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 
-export default async function TestResultPage({ params }: { params: { id: string, attemptId: string } }) {
+export default async function TestResultPage({ params }: { params: Promise<{ id: string, attemptId: string }> }) {
   const session = await getServerSession(authOptions);
 
   if (!session) {

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import ReviewClient from "./ReviewClient";
 
-export default async function PdfReviewPage({ params }: { params: { id: string } }) {
+export default async function PdfReviewPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getServerSession(authOptions);
 
   if (!session) {

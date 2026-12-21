@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import ConfigureClient from "./ConfigureClient";
 
-export default async function ConfigureExamPage({ params }: { params: { id: string } }) {
+export default async function ConfigureExamPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await getServerSession(authOptions);
 
   if (!session) {

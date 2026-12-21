@@ -56,7 +56,7 @@ export default function ReviewClient({ document }: { document: any }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          questions: questions.map((q) => ({
+          questions: questions.map((q: any) => ({
             id: q.id,
             parsedData: q.parsed
           }))
@@ -78,7 +78,7 @@ export default function ReviewClient({ document }: { document: any }) {
   };
 
   const displayedQuestions = filterUnverified 
-    ? questions.filter((q) => q.status === "UNVERIFIED" || (q.confidence && q.confidence < 0.8))
+    ? questions.filter((q: any) => q.status === "UNVERIFIED" || (q.confidence && q.confidence < 0.8))
     : questions;
 
   return (
@@ -112,7 +112,7 @@ export default function ReviewClient({ document }: { document: any }) {
         </div>
 
         <div className="space-y-6">
-          {displayedQuestions.map((q, index) => {
+          {displayedQuestions.map((q: any, index: number) => {
             const isUnverified = q.status === "UNVERIFIED" || (q.confidence && q.confidence < 0.8);
             
             return (
