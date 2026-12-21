@@ -1,14 +1,10 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { getOrCreateGuestUser } from "@/lib/guest";
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || !session.user) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-    }
+    const guestUser = await getOrCreateGuestUser();
 
     const { id: testId } = await params;
     const body = await req.json();
@@ -60,7 +56,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // 4. Save Attempt
     const attempt = await prisma.testAttempt.create({
       data: {
-        userId: session.user.id,
+        userId: guestUser.id,
         testId: test.id,
         status: "COMPLETED",
         endTime: new Date(),

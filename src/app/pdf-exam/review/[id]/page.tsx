@@ -1,16 +1,7 @@
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/lib/auth";
-import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import ReviewClient from "./ReviewClient";
 
 export default async function PdfReviewPage({ params }: { params: Promise<{ id: string }> }) {
-  const session = await getServerSession(authOptions);
-
-  if (!session) {
-    redirect("/login");
-  }
-
   const { id } = await params;
 
   const pdfDoc = await prisma.pdfDocument.findUnique({
@@ -22,7 +13,7 @@ export default async function PdfReviewPage({ params }: { params: Promise<{ id: 
     }
   });
 
-  if (!pdfDoc || pdfDoc.userId !== session.user.id) {
+  if (!pdfDoc) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
         <h1 className="text-2xl font-bold">Document not found</h1>

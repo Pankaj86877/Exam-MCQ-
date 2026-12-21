@@ -1,6 +1,4 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { generateObject } from "ai";
 import { z } from "zod";
@@ -11,11 +9,6 @@ import { z } from "zod";
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || !session.user) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-    }
-
     const { examStageId, subject, topic, count } = await req.json();
 
     if (!process.env.OPENROUTER_API_KEY) {

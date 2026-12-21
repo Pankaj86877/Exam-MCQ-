@@ -1,17 +1,10 @@
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/lib/auth";
-import { redirect } from "next/navigation";
 import Link from "next/link";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import prisma from "@/lib/prisma";
 
+export const dynamic = "force-dynamic";
+
 export default async function DashboardPage() {
-  const session = await getServerSession(authOptions);
-
-  if (!session) {
-    redirect("/login");
-  }
-
   // Fetch tests available in the system
   const availableTests = await prisma.test.findMany({
     where: { status: "PUBLISHED" },
@@ -32,10 +25,10 @@ export default async function DashboardPage() {
             PDF Exam
           </Link>
           <span className="flex items-center text-sm font-medium">
-            Welcome, {session.user?.name}
+            Welcome, Student
           </span>
-          <Link href="/api/auth/signout" className={buttonVariants({ variant: "outline" })}>
-            Log Out
+          <Link href="/" className={buttonVariants({ variant: "outline" })}>
+            Home
           </Link>
         </div>
       </header>

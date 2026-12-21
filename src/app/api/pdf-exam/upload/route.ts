@@ -1,16 +1,12 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { getOrCreateGuestUser } from "@/lib/guest";
 import fs from "fs/promises";
 import path from "path";
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || !session.user) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-    }
+    const guestUser = await getOrCreateGuestUser();
 
     const formData = await req.formData();
     const file = formData.get("pdf") as File;
@@ -40,7 +36,7 @@ export async function POST(req: Request) {
     // Save to database
     const pdfDoc = await prisma.pdfDocument.create({
       data: {
-        userId: session.user.id,
+        userId: guestUser.id,
         fileName: file.name,
         filePath: `/uploads/${filename}`,
         status: "UPLOADED",

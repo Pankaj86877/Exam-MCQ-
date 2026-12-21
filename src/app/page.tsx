@@ -11,22 +11,16 @@ export default function Home() {
           </span>
         </Link>
         <nav className="ml-auto flex gap-4 sm:gap-6">
-          <Link className="text-sm font-medium hover:underline underline-offset-4" href="#">
-            Exams
-          </Link>
-          <Link className="text-sm font-medium hover:underline underline-offset-4" href="#">
+          <Link className="text-sm font-medium hover:underline underline-offset-4" href="/dashboard">
             Mock Tests
           </Link>
-          <Link className="text-sm font-medium hover:underline underline-offset-4" href="#">
-            Study Material
+          <Link className="text-sm font-medium hover:underline underline-offset-4" href="/pdf-exam">
+            PDF Exam
           </Link>
         </nav>
         <div className="ml-6 flex gap-4">
-          <Link href="/login" className={buttonVariants({ variant: "outline" })}>
-            Log In
-          </Link>
-          <Link href="/signup" className={buttonVariants()}>
-            Sign Up
+          <Link href="/dashboard" className={buttonVariants()}>
+            Start Exam
           </Link>
         </div>
       </header>
@@ -43,11 +37,11 @@ export default function Home() {
                 </p>
               </div>
               <div className="space-x-4 mt-8">
-                <Link href="/signup" className={buttonVariants({ size: "lg" })}>
+                <Link href="/dashboard" className={buttonVariants({ size: "lg" })}>
                   Start Practicing Now
                 </Link>
-                <Link href="/exams/ibps-po" className={buttonVariants({ size: "lg", variant: "outline" })}>
-                  View IBPS PO Structure
+                <Link href="/pdf-exam" className={buttonVariants({ size: "lg", variant: "outline" })}>
+                  Upload PDF Exam
                 </Link>
               </div>
             </div>

@@ -1,17 +1,8 @@
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "@/lib/auth";
-import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import Link from "next/link";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 
 export default async function TestResultPage({ params }: { params: Promise<{ id: string, attemptId: string }> }) {
-  const session = await getServerSession(authOptions);
-
-  if (!session) {
-    redirect("/login");
-  }
-
   const { id, attemptId } = await params;
 
   const attempt = await prisma.testAttempt.findUnique({
@@ -19,7 +10,7 @@ export default async function TestResultPage({ params }: { params: Promise<{ id:
     include: { test: true }
   });
 
-  if (!attempt || attempt.userId !== session.user.id) {
+  if (!attempt) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
         <h1 className="text-2xl font-bold">Result not found or unauthorized</h1>
