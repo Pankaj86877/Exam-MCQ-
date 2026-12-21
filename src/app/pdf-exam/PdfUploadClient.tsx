@@ -72,6 +72,8 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
     if (e.target.files && e.target.files[0]) {
       validateAndSetFile(e.target.files[0]);
     }
+    // Reset so selecting the same file again still triggers onChange
+    e.target.value = "";
   };
 
   const removeFile = () => {
@@ -173,28 +175,48 @@ export default function PdfUploadClient({ userName }: { userName: string }) {
               {!isUploading ? (
                 <div className="space-y-6">
                   <div 
-                    className={`relative flex flex-col items-center justify-center p-12 border-2 border-dashed rounded-xl transition-colors ${
+                    className={`relative flex flex-col items-center justify-center p-12 border-2 border-dashed rounded-xl transition-colors cursor-pointer ${
                       dragActive ? "border-blue-500 bg-blue-50 dark:bg-blue-900/10" : "border-slate-300 hover:border-slate-400 dark:border-slate-700"
                     }`}
                     onDragEnter={handleDrag}
                     onDragLeave={handleDrag}
                     onDragOver={handleDrag}
                     onDrop={handleDrop}
+                    onClick={() => fileInputRef.current?.click()}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        fileInputRef.current?.click();
+                      }
+                    }}
                   >
                     <input
+                      id="question-paper-file"
                       ref={fileInputRef}
                       type="file"
                       accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,.webp,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/webp"
                       onChange={handleChange}
-                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                      className="sr-only"
                     />
                     <UploadCloud className="w-12 h-12 text-slate-400 mb-4" />
                     <div className="text-lg font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Drag & drop your PDF, DOC, DOCX, or image here
                     </div>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">
-                      or click to browse files
+                    <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">
+                      or click below to choose a file from your device
                     </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        fileInputRef.current?.click();
+                      }}
+                    >
+                      Browse Files
+                    </Button>
                   </div>
 
                   {file && (
