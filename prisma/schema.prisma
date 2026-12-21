@@ -1,0 +1,384 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// User & Authentication
+// ==========================================
+enum Role {
+  STUDENT
+  ADMIN
+  CONTENT_CREATOR
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  role          Role      @default(STUDENT)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  testAttempts  TestAttempt[]
+  performances  StudentPerformance[]
+  recommendations Recommendation[]
+  auditLogs     AuditLog[]
+}
+
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?  
+  access_token       String?  
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?  
+  session_state      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// Exam Taxonomy & Hierarchy
+// ==========================================
+
+model Exam {
+  id          String   @id @default(cuid())
+  name        String   // e.g., "IBPS PO", "SBI Clerk"
+  organization String  // e.g., "IBPS", "SBI"
+  examType    String   // e.g., "Banking"
+  version     String?  // e.g., "2026"
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  status      String   @default("DRAFT") // DRAFT, PUBLISHED
+
+  stages      ExamStage[]
+  tests       Test[]
+}
+
+model ExamStage {
+  id          String   @id @default(cuid())
+  examId      String
+  name        String   // e.g., "Prelims", "Mains", "Interview"
+  totalMarks  Float?
+  duration    Int?     // in minutes
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  exam        Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  sections    ExamSection[]
+  questions   Question[]
+}
+
+model ExamSection {
+  id          String   @id @default(cuid())
+  stageId     String
+  name        String   // e.g., "Quantitative Aptitude", "Reasoning Ability"
+  subject     String
+  totalQuestions Int?
+  marksPerQuestion Float?
+  negativeMarking Float? // e.g., 0.25
+  duration    Int?     // sectional timing in minutes
+
+  stage       ExamStage @relation(fields: [stageId], references: [id], onDelete: Cascade)
+}
+
+model SyllabusTopic {
+  id          String   @id @default(cuid())
+  subject     String   // e.g., "Reasoning"
+  topic       String   // e.g., "Seating Arrangement"
+  subtopic    String?  // e.g., "Circular"
+  weightage   String?  // e.g., "High", "Medium", "Low"
+}
+
+// ==========================================
+// Question Bank
+// ==========================================
+
+enum QuestionStatus {
+  DRAFT
+  UNDER_REVIEW
+  VALIDATED
+  PUBLISHED
+  REJECTED
+  ARCHIVED
+}
+
+model Question {
+  id            String   @id @default(cuid())
+  examStageId   String?  
+  subject       String
+  topic         String
+  subtopic      String?
+  questionType  String?
+  difficulty    String   // EASY, MODERATE, HARD
+  
+  text          String   
+  options       QuestionOption[]
+  correctOptionId String? // References a QuestionOption.id, updated after creation
+  explanation   String?  
+
+  status        QuestionStatus @default(DRAFT)
+  confidence    Float?   // Used for AI generated questions
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  stage         ExamStage? @relation(fields: [examStageId], references: [id], onDelete: SetNull)
+  sources       QuestionSource[]
+  tags          QuestionTag[]
+  testQuestions TestQuestion[]
+  generatedBy   GeneratedQuestion?
+}
+
+model QuestionOption {
+  id          String   @id @default(cuid())
+  questionId  String
+  text        String   
+  isCorrect   Boolean  @default(false)
+
+  question    Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+}
+
+model QuestionSource {
+  id          String   @id @default(cuid())
+  questionId  String
+  sourceName  String   // e.g., "IBPS PO Prelims 2023 Shift 1"
+  sourceUrl   String?
+  sourceDate  DateTime?
+  type        String   // e.g., "PREVIOUS_YEAR", "AI_GENERATED", "MANUAL"
+
+  question    Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+}
+
+model QuestionTag {
+  id          String   @id @default(cuid())
+  questionId  String
+  tag         String
+
+  question    Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// Test & Execution
+// ==========================================
+
+model Test {
+  id            String   @id @default(cuid())
+  examId        String
+  title         String   // e.g., "Mock Test 1 - IBPS PO Prelims"
+  type          String   // FULL_LENGTH, SECTIONAL, TOPIC_WISE
+  status        String   @default("DRAFT")
+  createdAt     DateTime @default(now())
+  
+  sourcePdfId   String?  // Links this test to the PDF it was extracted from
+  
+  exam          Exam     @relation(fields: [examId], references: [id])
+  testQuestions TestQuestion[]
+  attempts      TestAttempt[]
+  sourcePdf     PdfDocument? @relation(fields: [sourcePdfId], references: [id])
+}
+
+model TestQuestion {
+  id          String   @id @default(cuid())
+  testId      String
+  questionId  String
+  order       Int
+
+  test        Test     @relation(fields: [testId], references: [id], onDelete: Cascade)
+  question    Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+}
+
+model TestAttempt {
+  id            String   @id @default(cuid())
+  userId        String
+  testId        String
+  startTime     DateTime @default(now())
+  endTime       DateTime?
+  status        String   @default("IN_PROGRESS") // IN_PROGRESS, COMPLETED
+
+  totalQuestions Int?
+  attempted     Int?
+  correct       Int?
+  incorrect     Int?
+  rawScore      Float?
+  finalScore    Float?
+  accuracy      Float?
+
+  user          User     @relation(fields: [userId], references: [id])
+  test          Test     @relation(fields: [testId], references: [id])
+  answers       Answer[]
+}
+
+model Answer {
+  id              String   @id @default(cuid())
+  attemptId       String
+  testQuestionId  String
+  selectedOptionId String?
+  timeTaken       Int?     // in seconds
+  status          String   @default("UNANSWERED") // ANSWERED, MARKED_FOR_REVIEW, SKIPPED
+
+  attempt         TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// Analytics & Personalization
+// ==========================================
+
+model StudentPerformance {
+  id          String   @id @default(cuid())
+  userId      String
+  subject     String
+  topic       String
+  accuracy    Float
+  averageTime Int      // in seconds
+  totalAttempted Int
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Recommendation {
+  id          String   @id @default(cuid())
+  userId      String
+  reason      String
+  targetTopic String
+  createdAt   DateTime @default(now())
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// AI & Research Orchestrator
+// ==========================================
+
+model ResearchRun {
+  id          String   @id @default(cuid())
+  targetExam  String
+  status      String
+  startedAt   DateTime @default(now())
+  completedAt DateTime?
+  documents   ResearchDocument[]
+}
+
+model ResearchDocument {
+  id            String   @id @default(cuid())
+  researchRunId String
+  title         String
+  url           String?
+  sourceType    String   // OFFICIAL, SECONDARY
+  content       String?  
+  createdAt     DateTime @default(now())
+
+  run           ResearchRun @relation(fields: [researchRunId], references: [id])
+  claims        ResearchClaim[]
+}
+
+model ResearchClaim {
+  id            String   @id @default(cuid())
+  documentId    String
+  claim         String   
+  confidence    Float
+  topic         String?
+
+  document      ResearchDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+}
+
+model GeneratedQuestion {
+  id            String   @id @default(cuid())
+  questionId    String   @unique
+  promptUsed    String   
+  blueprintId   String?
+  aiModel       String
+  rawOutput     String   
+  createdAt     DateTime @default(now())
+
+  question      Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  validation    ValidationResult?
+}
+
+model ValidationResult {
+  id                  String   @id @default(cuid())
+  generatedQuestionId String   @unique
+  isValid             Boolean
+  issues              String?  
+  validatorModel      String
+  createdAt           DateTime @default(now())
+
+  generatedQuestion   GeneratedQuestion @relation(fields: [generatedQuestionId], references: [id], onDelete: Cascade)
+}
+
+// ==========================================
+// Other
+// ==========================================
+
+model StudyMaterial {
+  id          String   @id @default(cuid())
+  title       String
+  category    String
+  url         String
+  examTarget  String?
+  uploadedAt  DateTime @default(now())
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  userId      String?
+  action      String
+  details     String   
+  createdAt   DateTime @default(now())
+
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
+
+// ==========================================
+// PDF to Exam Module
+// ==========================================
+
+model PdfDocument {
+  id          String   @id @default(cuid())
+  userId      String
+  fileName    String
+  filePath    String
+  status      String   @default("UPLOADED") // UPLOADED, PROCESSING, REVIEW_PENDING, COMPLETED, ERROR
+  uploadedAt  DateTime @default(now())
+  
+  questions   PdfExtractedQuestion[]
+  tests       Test[]
+}
+
+model PdfExtractedQuestion {
+  id            String   @id @default(cuid())
+  pdfDocumentId String
+  questionNumber Int?
+  rawText       String?  
+  parsedJson    String?  
+  confidence    Float?
+  status        String   @default("UNVERIFIED") // UNVERIFIED, VERIFIED, REJECTED
+  
+  pdfDocument   PdfDocument @relation(fields: [pdfDocumentId], references: [id], onDelete: Cascade)
+}
+
