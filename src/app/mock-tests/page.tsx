@@ -9,17 +9,29 @@ export const dynamic = "force-dynamic";
 
 export default async function MockTestsPage() {
   const viewer = await getCurrentViewer();
-  const tests = await prisma.test.findMany({
-    where: {
-      status: "PUBLISHED",
-      isPublic: true,
-    },
-    include: {
-      exam: true,
-      _count: { select: { testQuestions: true } },
-    },
-    orderBy: { createdAt: "desc" },
-  });
+  let tests: Array<{
+    id: string;
+    title: string;
+    exam: { name: string };
+    _count: { testQuestions: number };
+  }> = [];
+  let dbError = false;
+  try {
+    tests = await prisma.test.findMany({
+      where: {
+        status: "PUBLISHED",
+        isPublic: true,
+      },
+      include: {
+        exam: true,
+        _count: { select: { testQuestions: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+  } catch (err) {
+    console.error("Mock tests DB error:", err);
+    dbError = true;
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
@@ -58,7 +70,9 @@ export default async function MockTestsPage() {
           ))}
           {tests.length === 0 && (
             <div className="col-span-full p-8 text-center border border-dashed rounded-xl text-slate-500">
-              No public mock tests available yet. Upload a question paper to get started.
+              {dbError
+                ? "Could not load mock tests right now. Please make sure the database schema is synced and try again."
+                : "No public mock tests available yet. Upload a question paper to get started."}
             </div>
           )}
         </div>

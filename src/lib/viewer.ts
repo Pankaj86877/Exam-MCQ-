@@ -26,38 +26,52 @@ export function guestEmailFromToken(token: string): string {
  * Reads the current authenticated user OR existing guest cookie (does not create a DB user).
  */
 export async function getCurrentViewer(): Promise<CurrentViewer> {
-  const session = await getServerSession(authOptions);
-  if (session?.user?.id) {
-    return {
-      kind: "user",
-      userId: session.user.id,
-      name: session.user.name || "Student",
-      email: session.user.email || null,
-      guestCookieId: (await cookies()).get(GUEST_COOKIE_NAME)?.value || null,
-    };
+  let guestCookieId: string | null = null;
+  try {
+    const cookieStore = await cookies();
+    guestCookieId = cookieStore.get(GUEST_COOKIE_NAME)?.value || null;
+  } catch {
+    guestCookieId = null;
   }
 
-  const cookieStore = await cookies();
-  const guestToken = cookieStore.get(GUEST_COOKIE_NAME)?.value || null;
-  if (guestToken && /^[a-f0-9-]{16,64}$/i.test(guestToken)) {
-    const guestUser = await prisma.user.findUnique({
-      where: { email: guestEmailFromToken(guestToken) },
-    });
-    if (guestUser) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (session?.user?.id) {
       return {
-        kind: "guest",
-        userId: guestUser.id,
-        name: "Guest",
-        email: null,
-        guestCookieId: guestToken,
+        kind: "user",
+        userId: session.user.id,
+        name: session.user.name || "Student",
+        email: session.user.email || null,
+        guestCookieId,
       };
+    }
+  } catch (err) {
+    console.warn("getServerSession failed (falling back to guest):", err);
+  }
+
+  if (guestCookieId && /^[a-f0-9-]{16,64}$/i.test(guestCookieId)) {
+    try {
+      const guestUser = await prisma.user.findUnique({
+        where: { email: guestEmailFromToken(guestCookieId) },
+      });
+      if (guestUser) {
+        return {
+          kind: "guest",
+          userId: guestUser.id,
+          name: "Guest",
+          email: null,
+          guestCookieId,
+        };
+      }
+    } catch (err) {
+      console.warn("Guest user lookup failed:", err);
     }
     return {
       kind: "none",
       userId: null,
       name: "Guest",
       email: null,
-      guestCookieId: guestToken,
+      guestCookieId,
     };
   }
 

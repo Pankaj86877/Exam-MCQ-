@@ -26,11 +26,16 @@ execSync(`npx prisma generate --schema=${schema}`, {
 });
 
 if (isPostgres) {
+  // Neon/Vercel Postgres pooled URLs can stall DDL locks during prisma db push; prefer unpooled URL when available
+  const pushUrl =
+    process.env.DATABASE_URL_UNPOOLED ||
+    process.env.POSTGRES_URL_NON_POOLING ||
+    databaseUrl;
   console.log("[build] Syncing PostgreSQL schema with prisma db push...");
   try {
     execSync(`npx prisma db push --schema=${schema} --skip-generate --accept-data-loss`, {
       stdio: "inherit",
-      env,
+      env: { ...process.env, DATABASE_URL: pushUrl },
     });
   } catch (err) {
     console.warn(

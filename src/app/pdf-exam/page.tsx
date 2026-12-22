@@ -7,8 +7,10 @@ export const dynamic = "force-dynamic";
 export default async function PdfExamPage() {
   const viewer = await getCurrentViewer();
 
-  const myTests = viewer.userId
-    ? await prisma.test.findMany({
+  let myTests: Array<{ id: string; title: string; _count: { testQuestions: number }; createdAt: Date }> = [];
+  if (viewer.userId) {
+    try {
+      myTests = await prisma.test.findMany({
         where: {
           ownerUserId: viewer.userId,
           isPublic: false,
@@ -17,8 +19,11 @@ export default async function PdfExamPage() {
           _count: { select: { testQuestions: true } },
         },
         orderBy: { createdAt: "desc" },
-      })
-    : [];
+      });
+    } catch (err) {
+      console.warn("Could not load user uploaded tests on /pdf-exam:", err);
+    }
+  }
 
   return (
     <PdfUploadClient
