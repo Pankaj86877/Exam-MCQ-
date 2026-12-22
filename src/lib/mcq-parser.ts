@@ -145,9 +145,11 @@ function splitAnswerKey(rawText: string): {
 function splitInlineQuestions(text: string): string[] {
   const expanded: string[] = [];
   for (const line of text.split("\n")) {
-    // Only split before an inline "Q11. " or "11. <Capital>" when it doesn't look like a prose number
+    // Split before:
+    //   1. Any inline "Q11. " / "Q.11 " question prefix
+    //   2. Any numbered question after a wide column gutter (2+ spaces), e.g. "D) Newton   11. What..."
     const parts = line.split(
-      /(?<=[^\n])\s+(?=Q\.?\s*0*\d{1,3}\s*[.)]\s+[A-Z"'(])/
+      /(?:(?<=[^\n])\s+(?=Q\.?\s*0*\d{1,3}\s*[.)]\s+[A-Z"'(])|(?<=[^\n])\s{2,}(?=0*\d{1,3}\s*[.)]\s+\S))/
     );
     for (const part of parts) {
       const trimmed = part.trim();
@@ -371,10 +373,7 @@ export function parseMcqsDeterministically(rawText: string): ParsedQuestion[] {
           currentNumber === null ||
           num === currentNumber + 1);
 
-      // Avoid treating an option or numeric sentence continuation ("2.5%...") as a question
-      const startsWithDecimal = /^\d/.test(line.slice(qStart[1].length + 1));
-
-      if (looksLikeQuestion && !startsWithDecimal) {
+      if (looksLikeQuestion) {
         flush();
         currentNumber = num;
         currentBuffer = [rest];

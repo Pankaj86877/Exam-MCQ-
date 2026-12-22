@@ -37,28 +37,6 @@ function itemsToOrderedPageText(rawItems: PdfTextItem[], pageWidth: number): str
 
   if (items.length === 0) return "";
 
-  const midX = pageWidth * 0.5;
-  const leftMarginThreshold = pageWidth * 0.44;
-  const rightColumnStartThreshold = pageWidth * 0.48;
-
-  // Group items that live purely in the left half vs purely in the right half
-  const leftOnly = items.filter((i) => i.x < leftMarginThreshold && i.x + i.w < pageWidth * 0.53);
-  const rightOnly = items.filter((i) => i.x >= rightColumnStartThreshold);
-
-  // Genuine two-column question papers have:
-  //   1. Multiple question numbers starting in the right column (x >= 0.48 * width)
-  //   2. Content in both halves sharing overlapping Y bands
-  const leftYs = new Set(leftOnly.map((i) => Math.round(i.y / 6)));
-  const sharedBands = rightOnly.filter((i) => leftYs.has(Math.round(i.y / 6))).length;
-  const rightColumnQuestionStarts = rightOnly.filter((i) =>
-    /^(?:Q\.?\s*)?0*\d{1,3}\s*[.)](?:\s|$)/.test(i.str.trim())
-  ).length;
-  const isTwoColumn =
-    leftOnly.length >= 6 &&
-    rightOnly.length >= 6 &&
-    sharedBands >= 4 &&
-    rightColumnQuestionStarts >= 2;
-
   const groupIntoLines = (list: typeof items): string[] => {
     const sorted = [...list].sort((a, b) => {
       if (Math.abs(b.y - a.y) > 3.5) return b.y - a.y; // top to bottom
@@ -79,8 +57,13 @@ function itemsToOrderedPageText(rawItems: PdfTextItem[], pageWidth: number): str
         let out = "";
         let prevEnd = -1;
         for (const p of ordered) {
-          if (prevEnd !== -1 && p.x - prevEnd > 2 && !out.endsWith(" ") && !p.str.startsWith(" ")) {
-            out += " ";
+          if (prevEnd !== -1 && !out.endsWith(" ") && !p.str.startsWith(" ")) {
+            const gap = p.x - prevEnd;
+            if (gap > 16) {
+              out += "   "; // preserve wide column gutters for downstream inline split
+            } else if (gap > 1.5) {
+              out += " ";
+            }
           }
           out += p.str;
           prevEnd = p.x + p.w;
@@ -90,32 +73,87 @@ function itemsToOrderedPageText(rawItems: PdfTextItem[], pageWidth: number): str
       .filter(Boolean);
   };
 
-  // Also check if two-column left/right lines have left-column question numbers too
+  // Detect two-column split X dynamically (handles asymmetric columns between 40% and 60% width)
+  const rawLinesByY = new Map<number, typeof items>();
+  for (const item of items) {
+    const band = Math.round(item.y / 6);
+    const arr = rawLinesByY.get(band) || [];
+    arr.push(item);
+    rawLinesByY.set(band, arr);
+  }
+
+  // Merge adjacent tokens on each visual Y-band only to detect question starts at their true left X
+  const lineStartCandidates: Array<{ x: number; y: number; text: string }> = [];
+  for (const bandItems of rawLinesByY.values()) {
+    const ordered = [...bandItems].sort((a, b) => a.x - b.x);
+    let segStartX = ordered[0].x;
+    let segY = ordered[0].y;
+    let segText = ordered[0].str;
+    let prevEnd = ordered[0].x + ordered[0].w;
+    for (let k = 1; k < ordered.length; k++) {
+      const it = ordered[k];
+      if (it.x - prevEnd > 14) {
+        lineStartCandidates.push({ x: segStartX, y: segY, text: segText.trim() });
+        segStartX = it.x;
+        segY = it.y;
+        segText = it.str;
+      } else {
+        segText += (it.x - prevEnd > 1.5 ? " " : "") + it.str;
+      }
+      prevEnd = it.x + it.w;
+    }
+    lineStartCandidates.push({ x: segStartX, y: segY, text: segText.trim() });
+  }
+
+  const qStartRegex = /^(?:Q\.?\s*)?0*\d{1,3}\s*[.)](?:\s|$)/;
+  const midRightQStarts = lineStartCandidates.filter(
+    (c) =>
+      c.x >= pageWidth * 0.40 &&
+      c.x <= pageWidth * 0.65 &&
+      qStartRegex.test(c.text)
+  );
+  const leftQStarts = lineStartCandidates.filter(
+    (c) => c.x < pageWidth * 0.35 && qStartRegex.test(c.text)
+  );
+
+  // Pick the dynamic split X right before the right-column question starts
+  const splitX =
+    midRightQStarts.length >= 2
+      ? Math.min(...midRightQStarts.map((c) => c.x)) - 4
+      : pageWidth * 0.48;
+
+  const leftOnly = items.filter((i) => i.x < splitX && i.x + i.w < splitX + pageWidth * 0.08);
+  const rightOnly = items.filter((i) => i.x >= splitX);
+  const leftYs = new Set(leftOnly.map((i) => Math.round(i.y / 6)));
+  const sharedBands = rightOnly.filter((i) => leftYs.has(Math.round(i.y / 6))).length;
+
+  const isTwoColumn =
+    midRightQStarts.length >= 2 &&
+    leftQStarts.length >= 1 &&
+    leftOnly.length >= 4 &&
+    rightOnly.length >= 4 &&
+    sharedBands >= 3;
+
   if (!isTwoColumn) {
     return groupIntoLines(items).join("\n");
   }
 
-  // Split into full-width top headers, left column, right column, and bottom footers
-  // Exclude items that lie inside the page header region above the first right-column question start
-  const rightQuestionYs = rightOnly
-    .filter((i) => /^(?:Q\.?\s*)?0*\d{1,3}\s*[.)](?:\s|$)/.test(i.str.trim()))
-    .map((i) => i.y);
-  const columnTopY = Math.max(...rightOnly.map((i) => i.y), ...(rightQuestionYs.length ? [Math.max(...rightQuestionYs)] : []));
+  const rightQuestionYs = midRightQStarts.map((c) => c.y);
+  const columnTopY = Math.max(...rightOnly.map((i) => i.y), ...rightQuestionYs);
   const columnBottomY = Math.min(...rightOnly.map((i) => i.y));
 
-  // Header items sit above the first right-column line (or span across midX)
   const headers: typeof items = [];
   const leftCol: typeof items = [];
   const rightCol: typeof items = [];
   const footers: typeof items = [];
 
   for (const item of items) {
-    const spansMid = item.x < midX - 20 && item.x + item.w > midX + 20;
+    const spansMid = item.x < splitX - 18 && item.x + item.w > splitX + 18;
     if (item.y > columnTopY + 12 || (spansMid && item.y > (columnTopY + columnBottomY) / 2)) {
       headers.push(item);
     } else if (item.y < columnBottomY - 12 || (spansMid && item.y <= (columnTopY + columnBottomY) / 2)) {
       footers.push(item);
-    } else if (item.x >= rightColumnStartThreshold) {
+    } else if (item.x >= splitX) {
       rightCol.push(item);
     } else {
       leftCol.push(item);
