@@ -1,6 +1,7 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getOrCreateGuestUser } from "@/lib/guest";
+import { getOrCreateViewerUser, guestCookieOptions } from "@/lib/viewer";
 import { extractAndSaveQuestions } from "@/lib/extract-document";
 import fs from "fs/promises";
 import path from "path";
@@ -51,17 +52,32 @@ function hasValidMagicBytes(ext: string, buffer: Buffer): boolean {
   return false;
 }
 
+function attachGuestCookie(res: NextResponse, newGuestToken: string | null) {
+  if (newGuestToken) {
+    res.cookies.set({ ...guestCookieOptions(), value: newGuestToken });
+  }
+  return res;
+}
+
 export async function POST(req: Request) {
   let createdDocId: string | null = null;
+  let newGuestToken: string | null = null;
 
   try {
-    const guestUser = await getOrCreateGuestUser();
+    const url = new URL(req.url);
+    const force = url.searchParams.get("force") === "true";
+
+    const viewer = await getOrCreateViewerUser();
+    newGuestToken = viewer.newGuestToken;
 
     const formData = await req.formData();
     const file = (formData.get("file") || formData.get("pdf")) as File | null;
 
     if (!file) {
-      return NextResponse.json({ message: "No file uploaded" }, { status: 400 });
+      return attachGuestCookie(
+        NextResponse.json({ message: "No file uploaded" }, { status: 400 }),
+        newGuestToken
+      );
     }
 
     const ext = path.extname(file.name).toLowerCase();
@@ -69,9 +85,12 @@ export async function POST(req: Request) {
     const hasAllowedMime = ALLOWED_MIME_TYPES.includes(file.type);
 
     if (!hasAllowedExt && !hasAllowedMime) {
-      return NextResponse.json(
-        { message: "File must be a PDF, DOC, DOCX, PNG, JPG, or WebP file." },
-        { status: 400 }
+      return attachGuestCookie(
+        NextResponse.json(
+          { message: "File must be a PDF, DOC, DOCX, PNG, JPG, or WebP file." },
+          { status: 400 }
+        ),
+        newGuestToken
       );
     }
 
@@ -90,10 +109,49 @@ export async function POST(req: Request) {
     const resolvedExt = hasAllowedExt ? ext : mimeToExt[file.type] || ".pdf";
 
     if (!hasValidMagicBytes(resolvedExt, buffer)) {
-      return NextResponse.json(
-        { message: `Invalid ${resolvedExt.slice(1).toUpperCase()} file content.` },
-        { status: 400 }
+      return attachGuestCookie(
+        NextResponse.json(
+          { message: `Invalid ${resolvedExt.slice(1).toUpperCase()} file content.` },
+          { status: 400 }
+        ),
+        newGuestToken
       );
+    }
+
+    const fileHash = crypto.createHash("sha256").update(buffer).digest("hex");
+
+    // Duplicate detection scoped strictly to this viewer (user or guest browser)
+    if (!force) {
+      const existingDoc = await prisma.pdfDocument.findFirst({
+        where: {
+          userId: viewer.userId,
+          fileHash,
+          status: { in: ["REVIEW_PENDING", "COMPLETED"] },
+        },
+        include: {
+          tests: { orderBy: { createdAt: "desc" }, take: 1 },
+        },
+        orderBy: { uploadedAt: "desc" },
+      });
+
+      if (existingDoc) {
+        const existingTest = existingDoc.tests[0] || null;
+        return attachGuestCookie(
+          NextResponse.json(
+            {
+              duplicate: true,
+              message: existingTest
+                ? `You already created a test from "${existingDoc.fileName}".`
+                : `You already uploaded "${existingDoc.fileName}".`,
+              existingDocumentId: existingDoc.id,
+              existingTestId: existingTest?.id || null,
+              existingTitle: existingTest?.title || existingDoc.fileName,
+            },
+            { status: 409 }
+          ),
+          newGuestToken
+        );
+      }
     }
 
     const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
@@ -103,7 +161,6 @@ export async function POST(req: Request) {
       : `${sanitizedName}${resolvedExt}`;
     const filename = `${uniqueSuffix}-${filenameWithExt}`;
 
-    // Save to public/uploads only when running on a writable local filesystem (skip on Vercel serverless)
     let storedPath = `in-memory:${filename}`;
     if (process.env.VERCEL !== "1") {
       try {
@@ -118,25 +175,28 @@ export async function POST(req: Request) {
 
     const pdfDoc = await prisma.pdfDocument.create({
       data: {
-        userId: guestUser.id,
+        userId: viewer.userId,
         fileName: file.name,
         filePath: storedPath,
+        fileHash,
         status: "UPLOADED",
       },
     });
     createdDocId = pdfDoc.id;
 
-    // Extract questions immediately from the in-memory Buffer so Vercel never depends on shared disk/tmp
     const result = await extractAndSaveQuestions(pdfDoc.id, buffer, resolvedExt);
 
-    return NextResponse.json(
-      {
-        message: "File uploaded and processed successfully",
-        documentId: pdfDoc.id,
-        processed: true,
-        ...result,
-      },
-      { status: 200 }
+    return attachGuestCookie(
+      NextResponse.json(
+        {
+          message: "File uploaded and processed successfully",
+          documentId: pdfDoc.id,
+          processed: true,
+          ...result,
+        },
+        { status: 200 }
+      ),
+      newGuestToken
     );
   } catch (error: unknown) {
     console.error("Upload/process error:", error);
@@ -151,7 +211,10 @@ export async function POST(req: Request) {
     }
 
     const message =
-      error instanceof Error ? error.message : "Internal server error";
-    return NextResponse.json({ message }, { status: 500 });
+      error instanceof Error ? error.message : "Unable to process this file right now.";
+    return attachGuestCookie(
+      NextResponse.json({ message }, { status: 500 }),
+      newGuestToken
+    );
   }
 }

@@ -1,99 +1,98 @@
 import Link from "next/link";
+import SiteHeader from "@/components/SiteHeader";
+import SampleQuestionCard from "@/components/SampleQuestionCard";
 import { buttonVariants } from "@/components/ui/button";
+import { getCurrentViewer } from "@/lib/viewer";
+import { FileUp, Shuffle, CheckSquare } from "lucide-react";
 
-export default function Home() {
+export const dynamic = "force-dynamic";
+
+export default async function Home() {
+  const viewer = await getCurrentViewer();
+
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950">
-      <header className="px-4 lg:px-6 h-16 flex items-center border-b bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
-        <Link className="flex items-center justify-center" href="#">
-          <span className="font-bold text-xl tracking-tight text-slate-900 dark:text-slate-100">
-            BankPrep<span className="text-blue-600 dark:text-blue-500">AI</span>
-          </span>
-        </Link>
-        <nav className="ml-auto flex gap-4 sm:gap-6">
-          <Link className="text-sm font-medium hover:underline underline-offset-4" href="/dashboard">
-            Mock Tests
-          </Link>
-          <Link className="text-sm font-medium hover:underline underline-offset-4" href="/pdf-exam">
-            PDF Exam
-          </Link>
-        </nav>
-        <div className="ml-6 flex gap-4">
-          <Link href="/dashboard" className={buttonVariants()}>
-            Start Exam
-          </Link>
-        </div>
-      </header>
+    <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950 overflow-x-hidden">
+      <SiteHeader
+        isAuthenticated={viewer.kind === "user"}
+        userName={viewer.name}
+      />
+
       <main className="flex-1">
-        <section className="w-full py-12 md:py-24 lg:py-32 xl:py-48 bg-white dark:bg-slate-900">
-          <div className="container px-4 md:px-6 mx-auto text-center">
-            <div className="flex flex-col items-center space-y-4">
-              <div className="space-y-2">
-                <h1 className="text-4xl font-bold tracking-tighter sm:text-5xl md:text-6xl lg:text-7xl/none max-w-4xl mx-auto">
-                  Master Your Banking Exams with AI-Powered Preparation
-                </h1>
-                <p className="mx-auto max-w-[700px] text-slate-500 md:text-xl dark:text-slate-400 mt-6">
-                  Practice with historically accurate, AI-generated questions for IBPS PO, SBI Clerk, and RBI Grade B. Get personalized analytics to conquer your weak areas.
-                </p>
-              </div>
-              <div className="space-x-4 mt-8">
-                <Link href="/dashboard" className={buttonVariants({ size: "lg" })}>
-                  Start Practicing Now
-                </Link>
-                <Link href="/pdf-exam" className={buttonVariants({ size: "lg", variant: "outline" })}>
-                  Upload PDF Exam
-                </Link>
-              </div>
+        <section className="w-full py-12 md:py-20 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800">
+          <div className="max-w-5xl mx-auto px-4 text-center space-y-6">
+            <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              Turn Any Question Paper Into a Real Online Exam
+            </h1>
+            <p className="mx-auto max-w-2xl text-slate-600 dark:text-slate-400 text-base sm:text-lg">
+              Upload your SSC, IBPS, SBI, or Railways question paper (PDF, DOC, DOCX, or image). Review extracted questions and answer keys, then practice with timer, shuffle, negative marking, and question-by-question review.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
+              <Link href="/pdf-exam" className={buttonVariants({ size: "lg" })}>
+                Upload Question Paper
+              </Link>
+              <Link
+                href="/mock-tests"
+                className={buttonVariants({ size: "lg", variant: "outline" })}
+              >
+                Browse Mock Tests
+              </Link>
+            </div>
+
+            <div className="pt-8">
+              <SampleQuestionCard />
             </div>
           </div>
         </section>
-        
-        <section className="w-full py-12 md:py-24 lg:py-32 bg-slate-50 dark:bg-slate-950">
-          <div className="container px-4 md:px-6 mx-auto">
-            <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="flex flex-col items-center space-y-4 text-center">
-                <div className="p-4 bg-blue-100 dark:bg-blue-900/20 rounded-full">
-                  <svg className=" w-10 h-10 text-blue-600 dark:text-blue-500" fill="none" height="24" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
+
+        <section className="w-full py-12 md:py-16 bg-slate-50 dark:bg-slate-950">
+          <div className="max-w-5xl mx-auto px-4">
+            <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="flex flex-col items-center space-y-3 text-center p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div className="p-3 bg-blue-100 dark:bg-blue-900/20 rounded-full text-blue-600 dark:text-blue-400">
+                  <FileUp className="w-7 h-7" />
                 </div>
-                <h2 className="text-xl font-bold">Evidence-Based Questions</h2>
-                <p className="text-slate-500 dark:text-slate-400">
-                  Questions generated from historically observed patterns and frequently tested topics, rigorously validated.
+                <h2 className="text-lg font-bold">Two-Column & Answer Key Parsing</h2>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Reads single- and two-column question papers in proper question order, detects answer-key pages, and warns about numbering gaps before you start.
                 </p>
               </div>
-              <div className="flex flex-col items-center space-y-4 text-center">
-                <div className="p-4 bg-blue-100 dark:bg-blue-900/20 rounded-full">
-                  <svg className=" w-10 h-10 text-blue-600 dark:text-blue-500" fill="none" height="24" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+              <div className="flex flex-col items-center space-y-3 text-center p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                <div className="p-3 bg-blue-100 dark:bg-blue-900/20 rounded-full text-blue-600 dark:text-blue-400">
+                  <Shuffle className="w-7 h-7" />
                 </div>
-                <h2 className="text-xl font-bold">Full-Length Mock Tests</h2>
-                <p className="text-slate-500 dark:text-slate-400">
-                  Experience a real computer-based testing interface with sectional timing, negative marking, and exact blueprints.
+                <h2 className="text-lg font-bold">Shuffle & Negative Marking</h2>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Shuffle both question order and option order on every attempt. Choose 0, -0.25, -0.5, or custom negative marking before starting.
                 </p>
               </div>
-              <div className="flex flex-col items-center space-y-4 text-center">
-                <div className="p-4 bg-blue-100 dark:bg-blue-900/20 rounded-full">
-                  <svg className=" w-10 h-10 text-blue-600 dark:text-blue-500" fill="none" height="24" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="24" xmlns="http://www.w3.org/2000/svg"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+              <div className="flex flex-col items-center space-y-3 text-center p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 sm:col-span-2 lg:col-span-1">
+                <div className="p-3 bg-blue-100 dark:bg-blue-900/20 rounded-full text-blue-600 dark:text-blue-400">
+                  <CheckSquare className="w-7 h-7" />
                 </div>
-                <h2 className="text-xl font-bold">Deep Performance Analytics</h2>
-                <p className="text-slate-500 dark:text-slate-400">
-                  Identify your exact weak and strong areas. Get personalized practice recommendations to optimize your scores.
+                <h2 className="text-lg font-bold">Private Uploads & Instant Review</h2>
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Uploaded papers stay private to your browser or account. Review every question after submit with your answer, correct answer, and marks earned.
                 </p>
               </div>
             </div>
           </div>
         </section>
       </main>
-      <footer className="flex flex-col gap-2 sm:flex-row py-6 w-full shrink-0 items-center px-4 md:px-6 border-t bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          © 2026 BankPrepAI. All rights reserved. Not affiliated with IBPS, SBI, or RBI.
-        </p>
-        <nav className="sm:ml-auto flex gap-4 sm:gap-6">
-          <Link className="text-xs hover:underline underline-offset-4" href="#">
-            Terms of Service
-          </Link>
-          <Link className="text-xs hover:underline underline-offset-4" href="#">
-            Privacy
-          </Link>
-        </nav>
+
+      <footer className="border-t bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
+        <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col sm:flex-row gap-3 items-center justify-between">
+          <p className="text-xs text-slate-500 dark:text-slate-400 text-center sm:text-left">
+            © 2026 Sarkari Exam Practice. Independent practice tool — not affiliated with SSC, IBPS, SBI, or RBI.
+          </p>
+          <nav className="flex gap-6">
+            <Link className="text-xs text-slate-600 hover:underline underline-offset-4 whitespace-nowrap" href="/terms">
+              Terms of Service
+            </Link>
+            <Link className="text-xs text-slate-600 hover:underline underline-offset-4 whitespace-nowrap" href="/privacy">
+              Privacy
+            </Link>
+          </nav>
+        </div>
       </footer>
     </div>
   );

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { getCurrentViewer } from "@/lib/viewer";
 import { extractAndSaveQuestions } from "@/lib/extract-document";
 import fs from "fs/promises";
 import path from "path";
@@ -11,11 +12,12 @@ export async function POST(
   const { id } = await params;
 
   try {
+    const viewer = await getCurrentViewer();
     const pdfDoc = await prisma.pdfDocument.findUnique({
       where: { id },
     });
 
-    if (!pdfDoc) {
+    if (!pdfDoc || !viewer.userId || pdfDoc.userId !== viewer.userId) {
       return NextResponse.json({ message: "Document not found" }, { status: 404 });
     }
 

@@ -1,91 +1,233 @@
 import Link from "next/link";
-import { buttonVariants } from "@/components/ui/button";
+import { redirect } from "next/navigation";
+import { getServerSession } from "next-auth/next";
+import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import SiteHeader from "@/components/SiteHeader";
+import DeleteTestButton from "@/components/DeleteTestButton";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  // Fetch tests available in the system
-  const availableTests = await prisma.test.findMany({
-    where: { status: "PUBLISHED" },
-    include: { exam: true },
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) {
+    redirect("/login");
+  }
+
+  const userId = session.user.id;
+
+  const [myTests, publicTests, attempts] = await Promise.all([
+    prisma.test.findMany({
+      where: {
+        status: "PUBLISHED",
+        isPublic: false,
+        ownerUserId: userId,
+      },
+      include: {
+        exam: true,
+        _count: { select: { testQuestions: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.test.findMany({
+      where: {
+        status: "PUBLISHED",
+        isPublic: true,
+      },
+      include: {
+        exam: true,
+        _count: { select: { testQuestions: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    }),
+    prisma.testAttempt.findMany({
+      where: { userId },
+      include: { test: true },
+      orderBy: { startTime: "desc" },
+      take: 20,
+    }),
+  ]);
+
+  const testsAttempted = attempts.length;
+  const percentages = attempts.map((a) => {
+    const maxScore = (a.totalQuestions || 0) * (a.marksPerQuestion || 1);
+    return maxScore > 0 ? ((a.finalScore ?? 0) / maxScore) * 100 : 0;
   });
+  const avgScore =
+    percentages.length > 0
+      ? `${(percentages.reduce((s, v) => s + v, 0) / percentages.length).toFixed(1)}%`
+      : "—";
+  const bestScore =
+    percentages.length > 0 ? `${Math.max(...percentages).toFixed(1)}%` : "—";
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950">
-      <header className="px-4 lg:px-6 h-16 flex items-center border-b bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
-        <Link className="flex items-center justify-center" href="/">
-          <span className="font-bold text-xl tracking-tight text-slate-900 dark:text-slate-100">
-            BankPrep<span className="text-blue-600 dark:text-blue-500">AI</span>
-          </span>
-        </Link>
-        <div className="ml-auto flex gap-6 items-center">
-          <Link href="/pdf-exam" className="text-sm font-medium hover:text-blue-600 transition-colors flex items-center gap-1">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-file-text"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
-            PDF Exam
-          </Link>
-          <span className="flex items-center text-sm font-medium">
-            Welcome, Student
-          </span>
-          <Link href="/" className={buttonVariants({ variant: "outline" })}>
-            Home
-          </Link>
-        </div>
-      </header>
-      <main className="flex-1 p-8">
-        <div className="max-w-4xl mx-auto space-y-8">
-          <h1 className="text-3xl font-bold tracking-tight">Your Dashboard</h1>
-          
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            <div className="rounded-xl border bg-card text-card-foreground shadow">
-              <div className="p-6 flex flex-row items-center justify-between space-y-0 pb-2">
-                <h3 className="tracking-tight text-sm font-medium">Tests Attempted</h3>
-              </div>
-              <div className="p-6 pt-0">
-                <div className="text-2xl font-bold">0</div>
-              </div>
+    <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950 overflow-x-hidden">
+      <SiteHeader isAuthenticated={true} userName={session.user.name || "Student"} />
+
+      <main className="flex-1 px-4 py-6 sm:p-8">
+        <div className="max-w-5xl mx-auto space-y-8">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Your Dashboard</h1>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                Welcome, {session.user.name || "Student"}
+              </p>
             </div>
-            
-            <div className="rounded-xl border bg-card text-card-foreground shadow">
-              <div className="p-6 flex flex-row items-center justify-between space-y-0 pb-2">
-                <h3 className="tracking-tight text-sm font-medium">Average Score</h3>
-              </div>
-              <div className="p-6 pt-0">
-                <div className="text-2xl font-bold">0%</div>
-              </div>
-            </div>
-            
-            <div className="rounded-xl border bg-card text-card-foreground shadow">
-              <div className="p-6 flex flex-row items-center justify-between space-y-0 pb-2">
-                <h3 className="tracking-tight text-sm font-medium">AI Readiness Score</h3>
-              </div>
-              <div className="p-6 pt-0">
-                <div className="text-2xl font-bold">N/A</div>
-              </div>
-            </div>
+            <Link href="/pdf-exam" className={buttonVariants()}>
+              Upload Question Paper
+            </Link>
           </div>
-          
-          <div className="mt-8 space-y-4">
-            <h2 className="text-2xl font-semibold tracking-tight">Available Mock Tests</h2>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {availableTests.map((test) => (
-                <div key={test.id} className="rounded-xl border bg-card text-card-foreground shadow p-6 flex flex-col justify-between h-40">
-                  <div>
-                    <h3 className="text-lg font-semibold line-clamp-2">{test.title}</h3>
-                    <p className="text-sm text-muted-foreground mt-1">{test.exam.name}</p>
-                  </div>
-                  <Link href={`/tests/${test.id}`} className={buttonVariants({ className: "w-full" })}>
-                    Start Practice
-                  </Link>
+
+          {/* Live Stats */}
+          <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium text-slate-500">
+                  Tests Attempted
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-3xl font-bold" data-testid="stat-attempted">
+                  {testsAttempted}
                 </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium text-slate-500">
+                  Average Score
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-3xl font-bold" data-testid="stat-average">
+                  {avgScore}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium text-slate-500">
+                  Best Score
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-3xl font-bold" data-testid="stat-best">
+                  {bestScore}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Recent Tests / Attempts */}
+          <section className="space-y-4">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">Recent Tests</h2>
+            {attempts.length === 0 ? (
+              <div className="p-8 text-center border border-dashed rounded-xl bg-white dark:bg-slate-900 text-slate-500 text-sm">
+                You haven&apos;t submitted any tests yet. Start a mock test below or upload a question paper.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {attempts.map((attempt) => {
+                  const maxScore = (attempt.totalQuestions || 0) * (attempt.marksPerQuestion || 1);
+                  return (
+                    <div
+                      key={attempt.id}
+                      className="rounded-xl border bg-white dark:bg-slate-900 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <h3 className="font-semibold truncate">{attempt.test.title}</h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Score: <strong className="text-slate-800 dark:text-slate-100">{attempt.finalScore ?? 0} / {maxScore}</strong>
+                          {" • "}Accuracy: {attempt.accuracy?.toFixed(1) ?? "0.0"}%
+                          {" • "}Marking: +{attempt.marksPerQuestion} / -{attempt.negativeMarking}
+                        </p>
+                      </div>
+                      <div className="flex gap-2 shrink-0">
+                        <Link
+                          href={`/tests/${attempt.testId}/results/${attempt.id}`}
+                          className={buttonVariants({ variant: "outline", size: "sm" })}
+                        >
+                          View Result
+                        </Link>
+                        <Link
+                          href={`/pdf-exam/configure/${attempt.testId}`}
+                          className={buttonVariants({ size: "sm" })}
+                        >
+                          Retake
+                        </Link>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* My Private Uploaded Papers */}
+          <section className="space-y-4">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">My Uploaded Papers</h2>
+            {myTests.length === 0 ? (
+              <div className="p-8 text-center border border-dashed rounded-xl bg-white dark:bg-slate-900 text-slate-500 text-sm">
+                No uploaded papers yet. Uploaded tests stay private to your account.
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {myTests.map((test) => (
+                  <Card key={test.id} className="flex flex-col justify-between">
+                    <CardHeader>
+                      <CardTitle className="text-base line-clamp-2">{test.title}</CardTitle>
+                      <p className="text-xs text-slate-500">
+                        {test._count.testQuestions} questions • Private
+                      </p>
+                    </CardHeader>
+                    <CardContent className="flex gap-2">
+                      <Link
+                        href={`/pdf-exam/configure/${test.id}`}
+                        className={buttonVariants({ size: "sm", className: "flex-1" })}
+                      >
+                        Start Exam
+                      </Link>
+                      <DeleteTestButton testId={test.id} title={test.title} />
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Public Mock Tests */}
+          <section className="space-y-4">
+            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">Available Mock Tests</h2>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {publicTests.map((test) => (
+                <Card key={test.id} className="flex flex-col justify-between">
+                  <CardHeader>
+                    <CardTitle className="text-base line-clamp-2">{test.title}</CardTitle>
+                    <p className="text-xs text-slate-500">
+                      {test.exam.name} • {test._count.testQuestions} questions
+                    </p>
+                  </CardHeader>
+                  <CardContent>
+                    <Link
+                      href={`/pdf-exam/configure/${test.id}`}
+                      className={buttonVariants({ size: "sm", className: "w-full" })}
+                    >
+                      Configure & Start
+                    </Link>
+                  </CardContent>
+                </Card>
               ))}
-              {availableTests.length === 0 && (
-                <div className="col-span-full p-8 text-center border border-dashed rounded-xl">
-                  <p className="text-muted-foreground">No mock tests available yet.</p>
+              {publicTests.length === 0 && (
+                <div className="col-span-full p-8 text-center border border-dashed rounded-xl bg-white dark:bg-slate-900 text-slate-500 text-sm">
+                  No public mock tests available yet.
                 </div>
               )}
             </div>
-          </div>
+          </section>
         </div>
       </main>
     </div>

@@ -1,209 +1,333 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { AlertCircle, CheckCircle2, ChevronRight, Edit2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, ChevronRight, Edit2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export default function ReviewClient({ document }: { document: any }) {
+interface ParsedQuestionView {
+  id: string;
+  questionNumber: number | null;
+  confidence: number | null;
+  status: string;
+  parsed: {
+    questionNumber?: number;
+    text: string;
+    options?: Array<{ label?: string; text: string }>;
+    correctAnswer?: string | null;
+    explanation?: string | null;
+    section?: string;
+    topic?: string;
+    difficulty?: string;
+  };
+  isEditing: boolean;
+}
+
+export default function ReviewClient({
+  document,
+}: {
+  document: {
+    id: string;
+    fileName: string;
+    questions: Array<{
+      id: string;
+      questionNumber: number | null;
+      parsedJson: string | null;
+      confidence: number | null;
+      status: string;
+    }>;
+  };
+}) {
   const router = useRouter();
-  const [questions, setQuestions] = useState(
-    document.questions.map((q: any) => ({
-      ...q,
+  const [questions, setQuestions] = useState<ParsedQuestionView[]>(
+    document.questions.map((q) => ({
+      id: q.id,
+      questionNumber: q.questionNumber,
+      confidence: q.confidence,
+      status: q.status,
       parsed: JSON.parse(q.parsedJson || "{}"),
-      isEditing: false
+      isEditing: false,
     }))
   );
   const [isFinalizing, setIsFinalizing] = useState(false);
   const [filterUnverified, setFilterUnverified] = useState(false);
 
+  const summary = useMemo(() => {
+    const seen = new Set<number>();
+    let maxNum = 0;
+    let answeredCount = 0;
+    for (const q of questions) {
+      const n = Number(q.parsed.questionNumber || q.questionNumber || 0);
+      if (n > 0) {
+        seen.add(n);
+        if (n > maxNum) maxNum = n;
+      }
+      if (q.parsed.correctAnswer && String(q.parsed.correctAnswer).trim()) {
+        answeredCount++;
+      }
+    }
+    const missingNumbers: number[] = [];
+    for (let n = 1; n <= maxNum; n++) {
+      if (!seen.has(n)) missingNumbers.push(n);
+    }
+    return {
+      total: questions.length,
+      answeredCount,
+      missingNumbers,
+    };
+  }, [questions]);
+
   const toggleEdit = (index: number) => {
-    const newQuestions = [...questions];
-    newQuestions[index].isEditing = !newQuestions[index].isEditing;
-    setQuestions(newQuestions);
+    const next = [...questions];
+    next[index] = { ...next[index], isEditing: !next[index].isEditing };
+    setQuestions(next);
   };
 
-  const updateQuestion = (index: number, field: string, value: any) => {
-    const newQuestions = [...questions];
-    newQuestions[index].parsed = { ...newQuestions[index].parsed, [field]: value };
-    // Automatically verify when edited
-    newQuestions[index].status = "VERIFIED";
-    setQuestions(newQuestions);
+  const updateQuestion = (index: number, field: string, value: string | number) => {
+    const next = [...questions];
+    next[index] = {
+      ...next[index],
+      status: "VERIFIED",
+      parsed: { ...next[index].parsed, [field]: value },
+    };
+    setQuestions(next);
   };
 
   const updateOption = (qIndex: number, optIndex: number, text: string) => {
-    const newQuestions = [...questions];
-    newQuestions[qIndex].parsed.options[optIndex].text = text;
-    newQuestions[qIndex].status = "VERIFIED";
-    setQuestions(newQuestions);
+    const next = [...questions];
+    const opts = [...(next[qIndex].parsed.options || [])];
+    opts[optIndex] = { ...opts[optIndex], text };
+    next[qIndex] = {
+      ...next[qIndex],
+      status: "VERIFIED",
+      parsed: { ...next[qIndex].parsed, options: opts },
+    };
+    setQuestions(next);
   };
 
   const markVerified = (index: number) => {
-    const newQuestions = [...questions];
-    newQuestions[index].status = "VERIFIED";
-    setQuestions(newQuestions);
+    const next = [...questions];
+    next[index] = { ...next[index], status: "VERIFIED" };
+    setQuestions(next);
   };
 
   const handleFinalize = async () => {
     setIsFinalizing(true);
-    
     try {
       const response = await fetch(`/api/pdf-exam/finalize/${document.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          questions: questions.map((q: any) => ({
+          questions: questions.map((q) => ({
             id: q.id,
-            parsedData: q.parsed
-          }))
-        })
+            parsedData: q.parsed,
+          })),
+        }),
       });
 
       if (response.ok) {
         const data = await response.json();
-        // Redirect to configuration page before starting exam
         router.push(`/pdf-exam/configure/${data.testId}`);
       } else {
-        alert("Failed to finalize exam. Please check all questions.");
+        const err = await response.json().catch(() => ({}));
+        alert(err.message || "Failed to finalize exam. Please check all questions.");
         setIsFinalizing(false);
       }
     } catch (err) {
       console.error(err);
+      alert("Network error while saving exam.");
       setIsFinalizing(false);
     }
   };
 
-  const displayedQuestions = filterUnverified 
-    ? questions.filter((q: any) => q.status === "UNVERIFIED" || (q.confidence && q.confidence < 0.8))
+  const displayedQuestions = filterUnverified
+    ? questions.filter((q) => q.status === "UNVERIFIED" || (q.confidence !== null && q.confidence < 0.8))
     : questions;
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950">
-      <header className="px-6 h-16 flex items-center justify-between border-b bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shrink-0 sticky top-0 z-10">
-        <div className="flex items-center gap-4">
-          <Link href="/dashboard" className="font-bold text-xl tracking-tight text-slate-900 dark:text-slate-100">
-            BankPrep<span className="text-blue-600 dark:text-blue-500">AI</span>
+    <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950 overflow-x-hidden">
+      <header className="px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-2 border-b bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 sticky top-0 z-10">
+        <div className="flex items-center gap-2 min-w-0">
+          <Link href="/" className="font-bold text-base sm:text-xl tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+            Sarkari Exam <span className="text-blue-600 dark:text-blue-500">Practice</span>
           </Link>
-          <ChevronRight className="w-4 h-4 text-slate-400" />
-          <span className="text-sm font-medium">Review Extraction</span>
+          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 hidden sm:inline" />
+          <span className="text-sm font-medium hidden sm:inline whitespace-nowrap">Review Extraction</span>
         </div>
-        <div className="flex items-center gap-4">
-          <Button variant="outline" onClick={() => setFilterUnverified(!filterUnverified)}>
-            {filterUnverified ? "Show All" : "Show Unverified Only"}
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setFilterUnverified(!filterUnverified)}
+            className="whitespace-nowrap"
+          >
+            {filterUnverified ? "Show All" : "Needs Review"}
           </Button>
-          <Button onClick={handleFinalize} disabled={isFinalizing}>
-            {isFinalizing ? "Finalizing..." : "Save & Configure Exam"}
+          <Button size="sm" onClick={handleFinalize} disabled={isFinalizing} className="whitespace-nowrap">
+            {isFinalizing ? "Saving..." : "Save & Configure"}
           </Button>
         </div>
       </header>
 
-      <main className="flex-1 p-6 max-w-5xl mx-auto w-full">
-        <div className="mb-6 flex justify-between items-end">
-          <div>
-            <h1 className="text-2xl font-bold">{document.fileName}</h1>
-            <p className="text-muted-foreground mt-1">
-              Extracted {questions.length} questions. Please review them for accuracy.
-            </p>
+      <main className="flex-1 px-4 py-6 sm:p-6 max-w-5xl mx-auto w-full space-y-6">
+        <div className="space-y-3">
+          <h1 className="text-xl sm:text-2xl font-bold break-words">{document.fileName}</h1>
+
+          {/* Review Summary Banner */}
+          <div className="flex flex-wrap items-center gap-3 p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {summary.total} questions found
+            </span>
+            <span className="text-xs px-2.5 py-1 rounded-full bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300">
+              {summary.answeredCount} with answer key
+            </span>
+            {summary.total - summary.answeredCount > 0 && (
+              <span className="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                {summary.total - summary.answeredCount} missing answer key
+              </span>
+            )}
           </div>
+
+          {/* Numbering Gap Warning */}
+          {summary.missingNumbers.length > 0 && (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-200 flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-600" />
+              <div className="text-sm">
+                <p className="font-semibold">
+                  Warning: Question numbering has gaps ({summary.missingNumbers.length} missing)
+                </p>
+                <p className="mt-0.5">
+                  Missing question number{summary.missingNumbers.length === 1 ? "" : "s"}:{" "}
+                  <span className="font-mono font-medium">
+                    {summary.missingNumbers.slice(0, 25).join(", ")}
+                    {summary.missingNumbers.length > 25 ? ` ... (+${summary.missingNumbers.length - 25} more)` : ""}
+                  </span>
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="space-y-6">
-          {displayedQuestions.map((q: any, index: number) => {
-            const isUnverified = q.status === "UNVERIFIED" || (q.confidence && q.confidence < 0.8);
-            
+        <div className="space-y-4">
+          {displayedQuestions.map((q) => {
+            const actualIndex = questions.findIndex((item) => item.id === q.id);
+            const isUnverified = q.status === "UNVERIFIED" || (q.confidence !== null && q.confidence < 0.8);
+
             return (
-              <Card key={q.id} className={`border-2 ${isUnverified ? "border-amber-400 dark:border-amber-700 shadow-sm" : "border-slate-200 dark:border-slate-800"}`}>
-                <CardHeader className="py-4 border-b bg-slate-50/50 dark:bg-slate-900/50 flex flex-row items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <CardTitle className="text-lg">Question {q.parsed.questionNumber || index + 1}</CardTitle>
+              <Card
+                key={q.id}
+                className={`border-2 ${
+                  isUnverified
+                    ? "border-amber-400 dark:border-amber-700 shadow-sm"
+                    : "border-slate-200 dark:border-slate-800"
+                }`}
+              >
+                <CardHeader className="py-3 px-4 sm:px-6 border-b bg-slate-50/50 dark:bg-slate-900/50 flex flex-row items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <CardTitle className="text-base sm:text-lg">
+                      Question {q.parsed.questionNumber || actualIndex + 1}
+                    </CardTitle>
                     {isUnverified ? (
-                      <span className="flex items-center text-xs font-medium text-amber-700 bg-amber-100 px-2 py-1 rounded-full dark:bg-amber-900/40 dark:text-amber-400">
+                      <span className="flex items-center text-xs font-medium text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full dark:bg-amber-900/40 dark:text-amber-400">
                         <AlertCircle className="w-3 h-3 mr-1" /> Needs Review
                       </span>
                     ) : (
-                      <span className="flex items-center text-xs font-medium text-green-700 bg-green-100 px-2 py-1 rounded-full dark:bg-green-900/40 dark:text-green-400">
+                      <span className="flex items-center text-xs font-medium text-green-700 bg-green-100 px-2 py-0.5 rounded-full dark:bg-green-900/40 dark:text-green-400">
                         <CheckCircle2 className="w-3 h-3 mr-1" /> Verified
                       </span>
                     )}
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-1.5 shrink-0">
                     {isUnverified && !q.isEditing && (
-                      <Button size="sm" variant="outline" className="h-8" onClick={() => markVerified(index)}>
-                        Mark Verified
+                      <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => markVerified(actualIndex)}>
+                        Verify
                       </Button>
                     )}
-                    <Button size="sm" variant="ghost" className="h-8" onClick={() => toggleEdit(index)}>
-                      <Edit2 className="w-4 h-4 mr-2" />
-                      {q.isEditing ? "Close Editor" : "Edit"}
+                    <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => toggleEdit(actualIndex)}>
+                      <Edit2 className="w-3.5 h-3.5 mr-1" />
+                      {q.isEditing ? "Close" : "Edit"}
                     </Button>
                   </div>
                 </CardHeader>
-                
-                <CardContent className="p-6">
+
+                <CardContent className="p-4 sm:p-6">
                   {q.isEditing ? (
                     <div className="space-y-4">
                       <div className="space-y-2">
                         <Label>Question Text</Label>
-                        <Input 
-                          value={q.parsed.text} 
-                          onChange={(e) => updateQuestion(index, "text", e.target.value)} 
+                        <Input
+                          value={q.parsed.text}
+                          onChange={(e) => updateQuestion(actualIndex, "text", e.target.value)}
                         />
                       </div>
-                      
+
                       <div className="grid gap-3">
                         <Label>Options</Label>
-                        {q.parsed.options?.map((opt: any, optIdx: number) => (
+                        {q.parsed.options?.map((opt, optIdx) => (
                           <div key={optIdx} className="flex items-center gap-2">
-                            <span className="font-medium w-6">{opt.label || String.fromCharCode(65 + optIdx)}.</span>
-                            <Input 
-                              value={opt.text} 
-                              onChange={(e) => updateOption(index, optIdx, e.target.value)} 
+                            <span className="font-medium w-6 shrink-0">
+                              {opt.label || String.fromCharCode(65 + optIdx)}.
+                            </span>
+                            <Input
+                              value={opt.text}
+                              onChange={(e) => updateOption(actualIndex, optIdx, e.target.value)}
                             />
                           </div>
                         ))}
                       </div>
 
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-2">
-                          <Label>Correct Answer (Label)</Label>
-                          <Input 
-                            value={q.parsed.correctAnswer || ""} 
-                            onChange={(e) => updateQuestion(index, "correctAnswer", e.target.value)} 
+                          <Label>Correct Answer (Label, e.g. A/B/C/D)</Label>
+                          <Input
+                            value={q.parsed.correctAnswer || ""}
+                            onChange={(e) =>
+                              updateQuestion(actualIndex, "correctAnswer", e.target.value.toUpperCase())
+                            }
                           />
                         </div>
                         <div className="space-y-2">
                           <Label>Section / Subject</Label>
-                          <Input 
-                            value={q.parsed.section || ""} 
-                            onChange={(e) => updateQuestion(index, "section", e.target.value)} 
+                          <Input
+                            value={q.parsed.section || ""}
+                            onChange={(e) => updateQuestion(actualIndex, "section", e.target.value)}
                           />
                         </div>
                       </div>
                     </div>
                   ) : (
                     <div>
-                      <div className="text-lg font-medium whitespace-pre-wrap mb-4">
+                      <div className="text-base font-medium whitespace-pre-wrap mb-4">
                         {q.parsed.text}
                       </div>
                       <div className="space-y-2">
-                        {q.parsed.options?.map((opt: any, optIdx: number) => (
-                          <div key={optIdx} className={`p-3 rounded-md border ${q.parsed.correctAnswer === opt.label ? "bg-green-50 border-green-200 dark:bg-green-900/20 dark:border-green-800" : "bg-white border-slate-200 dark:bg-slate-900 dark:border-slate-800"}`}>
-                            <span className="font-semibold mr-2">{opt.label || String.fromCharCode(65 + optIdx)}.</span>
+                        {q.parsed.options?.map((opt, optIdx) => (
+                          <div
+                            key={optIdx}
+                            className={`p-3 rounded-md border text-sm ${
+                              q.parsed.correctAnswer === opt.label
+                                ? "bg-green-50 border-green-300 dark:bg-green-900/20 dark:border-green-800"
+                                : "bg-white border-slate-200 dark:bg-slate-900 dark:border-slate-800"
+                            }`}
+                          >
+                            <span className="font-semibold mr-2">
+                              {opt.label || String.fromCharCode(65 + optIdx)}.
+                            </span>
                             <span>{opt.text}</span>
                           </div>
                         ))}
                       </div>
-                      
-                      <div className="mt-6 flex items-center gap-4 text-sm text-slate-500">
+
+                      <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                         <span className="bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded">
-                          {q.parsed.section} • {q.parsed.topic}
+                          {q.parsed.section || "General"}
                         </span>
                         <span className="bg-slate-100 dark:bg-slate-800 px-2 py-1 rounded">
-                          Difficulty: {q.parsed.difficulty}
+                          Answer: {q.parsed.correctAnswer || "Not set"}
                         </span>
                       </div>
                     </div>
@@ -212,11 +336,11 @@ export default function ReviewClient({ document }: { document: any }) {
               </Card>
             );
           })}
-          
+
           {displayedQuestions.length === 0 && (
             <div className="text-center p-12 bg-white dark:bg-slate-900 rounded-xl border-2 border-dashed">
-              <h3 className="text-lg font-medium text-slate-900 dark:text-slate-100">All caught up!</h3>
-              <p className="text-slate-500 dark:text-slate-400 mt-1">There are no questions matching your filter.</p>
+              <h3 className="text-lg font-medium">All caught up!</h3>
+              <p className="text-slate-500 mt-1 text-sm">No questions match this filter.</p>
             </div>
           )}
         </div>

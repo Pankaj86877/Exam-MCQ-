@@ -15,6 +15,13 @@ export interface ParsedQuestion {
   confidence: number;
 }
 
+export interface NumberingSummary {
+  total: number;
+  answeredCount: number;
+  missingNumbers: number[];
+  duplicateNumbers: number[];
+}
+
 function cleanInlineWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
@@ -29,10 +36,132 @@ function normalizeSectionTitle(line: string): string | null {
 }
 
 /**
+ * Identifies boilerplate headers, footers, page counters, and repeated exam disclaimers
+ * so they never leak into option D of the last question on a column/page.
+ */
+function isNoiseLine(line: string, repeatedHeaderLines: Set<string>): boolean {
+  const t = line.trim();
+  if (!t) return true;
+  if (/^page\s+\d+(\s*(?:of|\/)\s*\d+)?$/i.test(t)) return true;
+  if (/^\d+\s*\/\s*\d+$/.test(t)) return true;
+  if (/^--\s*\d+\s+of\s+\d+\s*--$/i.test(t)) return true;
+  if (/\|\s*page\s+\d+\s*$/i.test(t)) return true;
+  if (/^practice\s+material\s+only\b/i.test(t)) return true;
+  if (/^not\s+an\s+official\b/i.test(t)) return true;
+  if (/^score\s*:\s*[_.\s]*\/\s*\d+/i.test(t)) return true;
+  if (/^name\s*:\s*_{2,}/i.test(t)) return true;
+  if (/^choose\s+one\s+correct\s+answer\b/i.test(t)) return true;
+  if (/^answer\s+key\s+is\s+on\s+page\b/i.test(t)) return true;
+  if (/^check\s+your\s+answers\s+after\s+completing\b/i.test(t)) return true;
+  if (/^mixed\s+mcqs\s*\|/i.test(t)) return true;
+  if (/^\d+\s+questions?\s*\|\s*\d+\s+minutes?/i.test(t)) return true;
+  if (repeatedHeaderLines.has(t.toLowerCase())) return true;
+  return false;
+}
+
+/**
+ * Finds lines appearing verbatim multiple times (typically running headers/footers on every page).
+ */
+function findRepeatedBoilerplate(rawText: string): Set<string> {
+  const counts = new Map<string, number>();
+  for (const rawLine of rawText.split("\n")) {
+    const t = rawLine.trim().toLowerCase();
+    if (t.length < 10 || t.length > 140) continue;
+    // Skip lines that look like questions or options
+    if (/^(?:q\.?\s*)?\d{1,3}\s*[.)]\s+/.test(t)) continue;
+    if (/^\(?[a-e]\s*[).]\s+/.test(t)) continue;
+    counts.set(t, (counts.get(t) || 0) + 1);
+  }
+  const repeated = new Set<string>();
+  for (const [line, count] of counts.entries()) {
+    if (count >= 2) repeated.add(line);
+  }
+  return repeated;
+}
+
+/**
+ * Strips inline trailing footer text that got appended onto the last option line.
+ */
+function stripTrailingBoilerplate(text: string): string {
+  return text
+    .replace(/\s*Practice\s+material\s+only[\s\S]*$/i, "")
+    .replace(/\s*--\s*\d+\s+of\s+\d+\s*--[\s\S]*$/i, "")
+    .replace(/\s*Page\s+\d+\s*(?:of|\/)\s*\d+\s*$/i, "")
+    .replace(/\s+\d+\s*\/\s*\d+\s*$/, "")
+    .replace(/\s*Score\s*:\s*[_.\s]*\/\s*\d+[\s\S]*$/i, "")
+    .replace(/\s*ANSWER\s*KEY[\s\S]*$/i, "")
+    .trim();
+}
+
+/**
+ * Strips pdf-parse/unpdf page dividers and extracts any Answer Key page or trailing section.
+ */
+function splitAnswerKey(rawText: string): {
+  bodyText: string;
+  answerMap: Map<number, string>;
+} {
+  const normalized = rawText
+    .replace(/\r\n/g, "\n")
+    .replace(/\n?\s*--\s*\d+\s+of\s+\d+\s*--\s*\n?/gi, "\n");
+
+  const answerMap = new Map<number, string>();
+
+  // Match the last standalone ANSWER KEY / Answer Key / ANSWERS heading
+  const keyHeadingRegex = /(?:^|\n)\s*(?:ANSWER\s*KEY|Answer\s*Key|ANSWERS\s*KEY|ANSWERS)\s*(?:\n|$|[:\-—])/gi;
+  let lastMatch: RegExpExecArray | null = null;
+  let m: RegExpExecArray | null;
+  while ((m = keyHeadingRegex.exec(normalized)) !== null) {
+    lastMatch = m;
+  }
+
+  let bodyText = normalized;
+  if (lastMatch && lastMatch.index !== undefined) {
+    const keySection = normalized.slice(lastMatch.index);
+    // Parse entries like: "01. D", "1: B", "1. (B)", "Q1: C", "1 - D", "1) A"
+    const entryRegex =
+      /(?:^|[\s,;|\n])(?:Q\.?\s*)?0*(\d{1,3})\s*[:\-.)]\s*\(?([A-Ea-e])\)?(?=\s|$|[,;|])/g;
+    let entry: RegExpExecArray | null;
+    while ((entry = entryRegex.exec(keySection)) !== null) {
+      const qNum = parseInt(entry[1], 10);
+      const ans = entry[2].toUpperCase();
+      if (qNum >= 1 && qNum <= 300 && !answerMap.has(qNum)) {
+        answerMap.set(qNum, ans);
+      }
+    }
+
+    // Only cut off the body if we actually found answers (or heading is near the end)
+    if (answerMap.size >= 3 || lastMatch.index > normalized.length * 0.5) {
+      bodyText = normalized.slice(0, lastMatch.index);
+    }
+  }
+
+  return { bodyText, answerMap };
+}
+
+/**
+ * Splits lines where a new question number was accidentally concatenated after an option
+ * (common in two-column PDFs where the right column starts on the same baseline).
+ */
+function splitInlineQuestions(text: string): string[] {
+  const expanded: string[] = [];
+  for (const line of text.split("\n")) {
+    // Only split before an inline "Q11. " or "11. <Capital>" when it doesn't look like a prose number
+    const parts = line.split(
+      /(?<=[^\n])\s+(?=Q\.?\s*0*\d{1,3}\s*[.)]\s+[A-Z"'(])/
+    );
+    for (const part of parts) {
+      const trimmed = part.trim();
+      if (trimmed) expanded.push(trimmed);
+    }
+  }
+  return expanded;
+}
+
+/**
  * Extracts options (A–E) from a question block supporting:
  *   (A) ... (B) ... (C) ... (D) ...
  *   A. ... B. ... C. ... D. ...
- *   a) ... b) ... c) ... d) ...
+ *   A) ... B) ... C) ... D) ...
  */
 function extractOptionsAndBody(block: string): {
   questionText: string;
@@ -44,7 +173,6 @@ function extractOptionsAndBody(block: string): {
   let correctAnswer: string | null = null;
   let explanation: string | null = null;
 
-  // Pull trailing Explanation / Solution line if present
   const expMatch = working.match(
     /\n\s*(?:Explanation|Solution|Exp|Sol)\s*[:\-]\s*([\s\S]+)$/i
   );
@@ -53,7 +181,6 @@ function extractOptionsAndBody(block: string): {
     working = working.slice(0, expMatch.index);
   }
 
-  // Pull Answer / Ans line if present
   const ansMatch = working.match(
     /(?:^|\n)\s*(?:Answer|Ans|Correct\s*Answer)\s*[:\-]\s*\(?([A-Ea-e])\)?\.?(?=\s|$)/i
   );
@@ -62,11 +189,10 @@ function extractOptionsAndBody(block: string): {
     working = working.replace(ansMatch[0], "\n");
   }
 
-  // Try matching option markers in priority order: (A), A., A)
   const patterns = [
     /(?:^|[\s\n])\(([A-Ea-e])\)\s+/g,
-    /(?:^|[\s\n])([A-Ea-e])\.\s+/g,
     /(?:^|[\s\n])([A-Ea-e])\)\s+/g,
+    /(?:^|[\s\n])([A-Ea-e])\.\s+/g,
   ];
 
   let bestMatches: Array<{ label: string; start: number; contentStart: number }> = [];
@@ -76,7 +202,6 @@ function extractOptionsAndBody(block: string): {
     let m: RegExpExecArray | null;
     while ((m = regex.exec(working)) !== null) {
       const label = m[1].toUpperCase();
-      // Keep sequential options starting from A
       const expectedNext = String.fromCharCode(65 + found.length);
       if (label === expectedNext) {
         found.push({
@@ -104,9 +229,12 @@ function extractOptionsAndBody(block: string): {
   const options: ParsedOption[] = bestMatches.map((entry, idx) => {
     const end =
       idx + 1 < bestMatches.length ? bestMatches[idx + 1].start : working.length;
+    const rawOpt = cleanInlineWhitespace(working.slice(entry.contentStart, end));
+    const cleanOpt =
+      idx === bestMatches.length - 1 ? stripTrailingBoilerplate(rawOpt) : rawOpt;
     return {
       label: entry.label,
-      text: cleanInlineWhitespace(working.slice(entry.contentStart, end)),
+      text: cleanOpt,
     };
   });
 
@@ -114,47 +242,56 @@ function extractOptionsAndBody(block: string): {
 }
 
 /**
- * Strips pdf-parse page dividers ("-- 5 of 6 --") and extracts any trailing Answer Key map.
+ * Computes numbering stats (total, answer count, missing gaps, duplicates) for review warnings.
  */
-function splitAnswerKey(rawText: string): {
-  bodyText: string;
-  answerMap: Map<number, string>;
-} {
-  const withoutPageMarkers = rawText.replace(/\n?\s*--\s*\d+\s+of\s+\d+\s*--\s*\n?/gi, "\n");
-  const answerMap = new Map<number, string>();
+export function getQuestionNumberingSummary(
+  questions: Array<{ questionNumber?: number | null; correctAnswer?: string | null }>
+): NumberingSummary {
+  const seen = new Map<number, number>();
+  let answeredCount = 0;
+  let maxNum = 0;
 
-  const keyHeadingMatch = withoutPageMarkers.match(
-    /(?:^|\n)\s*(?:ANSWER\s*KEY|Answer\s*Key|ANSWERS)\b[\s\S]*$/
-  );
-
-  let bodyText = withoutPageMarkers;
-  if (keyHeadingMatch && keyHeadingMatch.index !== undefined) {
-    const keySection = keyHeadingMatch[0];
-    bodyText = withoutPageMarkers.slice(0, keyHeadingMatch.index);
-
-    // Match formats like: "1: B", "1. (B)", "Q1: C", "1 - D", "1) A"
-    const entryRegex = /(?:^|[\s,;])(?:Q\.?\s*)?(\d{1,3})\s*[:\-.)]\s*\(?([A-Ea-e])\)?(?=\s|$|[,;])/g;
-    let m: RegExpExecArray | null;
-    while ((m = entryRegex.exec(keySection)) !== null) {
-      const qNum = parseInt(m[1], 10);
-      const ans = m[2].toUpperCase();
-      if (qNum >= 1 && qNum <= 300 && !answerMap.has(qNum)) {
-        answerMap.set(qNum, ans);
-      }
+  for (const q of questions) {
+    if (q.correctAnswer) answeredCount++;
+    if (typeof q.questionNumber === "number" && q.questionNumber > 0) {
+      seen.set(q.questionNumber, (seen.get(q.questionNumber) || 0) + 1);
+      if (q.questionNumber > maxNum) maxNum = q.questionNumber;
     }
   }
 
-  return { bodyText, answerMap };
+  const missingNumbers: number[] = [];
+  const duplicateNumbers: number[] = [];
+
+  for (let n = 1; n <= maxNum; n++) {
+    if (!seen.has(n)) missingNumbers.push(n);
+  }
+  for (const [num, count] of seen.entries()) {
+    if (count > 1) duplicateNumbers.push(num);
+  }
+
+  return {
+    total: questions.length,
+    answeredCount,
+    missingNumbers,
+    duplicateNumbers: duplicateNumbers.sort((a, b) => a - b),
+  };
 }
 
 /**
- * Deterministic instant MCQ parser for standard Indian exam papers (IBPS, SBI, SSC, RRB).
- * Avoids LLM truncation and handles 100+ questions in milliseconds.
+ * Deterministic instant MCQ parser for single- and two-column Indian exam papers.
+ * - Handles leading-zero numbering (01., 02.)
+ * - Splits inline merged questions across columns
+ * - Strips running headers/footers cleanly
+ * - Detects trailing/separate Answer Key pages and assigns correctAnswer
+ * - Sorts ascending by question number and removes duplicate question numbers
  */
 export function parseMcqsDeterministically(rawText: string): ParsedQuestion[] {
-  const { bodyText, answerMap } = splitAnswerKey(rawText.replace(/\r\n/g, "\n"));
-  const lines = bodyText.split("\n");
-  const questions: ParsedQuestion[] = [];
+  const { bodyText, answerMap } = splitAnswerKey(rawText);
+  const repeatedHeaders = findRepeatedBoilerplate(bodyText);
+  const lines = splitInlineQuestions(bodyText);
+
+  const byNumber = new Map<number, ParsedQuestion>();
+  const ordered: ParsedQuestion[] = [];
 
   let currentSection = "General";
   let currentNumber: number | null = null;
@@ -174,13 +311,13 @@ export function parseMcqsDeterministically(rawText: string): ParsedQuestion[] {
 
     if (questionText.length >= 5 && options.length >= 2) {
       const confidence =
-        options.length >= 4 && questionText.length >= 10
-          ? 0.94
+        options.length >= 4 && questionText.length >= 8
+          ? 0.95
           : options.length >= 2
           ? 0.72
           : 0.5;
 
-      questions.push({
+      const parsed: ParsedQuestion = {
         questionNumber: currentNumber,
         text: questionText,
         options,
@@ -190,7 +327,13 @@ export function parseMcqsDeterministically(rawText: string): ParsedQuestion[] {
         topic: "General",
         difficulty: "MODERATE",
         confidence,
-      });
+      };
+
+      const existing = byNumber.get(currentNumber);
+      if (!existing || parsed.options.length > existing.options.length) {
+        byNumber.set(currentNumber, parsed);
+      }
+      ordered.push(parsed);
     }
 
     currentNumber = null;
@@ -201,8 +344,7 @@ export function parseMcqsDeterministically(rawText: string): ParsedQuestion[] {
     const line = rawLine.trim();
     if (!line) continue;
 
-    // Skip repeated page headers/footers like "Page 2 of 10" or "... | Page 2"
-    if (/^page\s+\d+(\s+of\s+\d+)?$/i.test(line) || /\|\s*page\s+\d+\s*$/i.test(line)) {
+    if (isNoiseLine(line, repeatedHeaders)) {
       continue;
     }
 
@@ -213,24 +355,26 @@ export function parseMcqsDeterministically(rawText: string): ParsedQuestion[] {
       continue;
     }
 
-    // Match question start: "Q1. ...", "Q.1 ...", "1. ...", "1) ..."
-    // Avoid matching ranges/years/decimals (question number bounded 1..300)
-    const qStart = line.match(/^(?:Q\.?\s*)?(\d{1,3})\s*[.)]\s+(.+)$/);
+    // Match question start: "01. ...", "Q1. ...", "Q.1 ...", "1. ...", "1) ..."
+    const qStart = line.match(/^(?:Q\.?\s*)?0*(\d{1,3})\s*[.)]\s+(.+)$/);
     if (qStart) {
       const num = parseInt(qStart[1], 10);
-      const rest = qStart[2];
-      // Only treat as a new question if number is reasonable & sequential or Q-prefixed
+      const rest = qStart[2].trim();
       const hasQPrefix = /^Q/i.test(line);
-      const looksReasonable =
+      // Allow jumping across columns (e.g., Q10 -> Q11, or out-of-order Q21 -> Q11)
+      const looksLikeQuestion =
         num >= 1 &&
         num <= 300 &&
+        rest.length >= 4 &&
         (hasQPrefix ||
+          !byNumber.has(num) ||
           currentNumber === null ||
-          num === currentNumber + 1 ||
-          (num > currentNumber && num <= currentNumber + 5) ||
-          num === 1);
+          num === currentNumber + 1);
 
-      if (looksReasonable) {
+      // Avoid treating an option or numeric sentence continuation ("2.5%...") as a question
+      const startsWithDecimal = /^\d/.test(line.slice(qStart[1].length + 1));
+
+      if (looksLikeQuestion && !startsWithDecimal) {
         flush();
         currentNumber = num;
         currentBuffer = [rest];
@@ -244,7 +388,12 @@ export function parseMcqsDeterministically(rawText: string): ParsedQuestion[] {
   }
 
   flush();
-  return questions;
+
+  // Prefer deduplicated question-number map sorted in true ascending order
+  const deduped = Array.from(byNumber.values()).sort(
+    (a, b) => a.questionNumber - b.questionNumber
+  );
+  return deduped.length > 0 ? deduped : ordered;
 }
 
 /**
@@ -257,7 +406,6 @@ export function parseOrSalvageQuestionsJson(rawOutput: string): ParsedQuestion[]
     .replace(/\s*```$/, "")
     .trim();
 
-  // Fast path: valid full JSON
   const firstBrace = cleaned.indexOf("{");
   const lastBrace = cleaned.lastIndexOf("}");
   if (firstBrace !== -1 && lastBrace > firstBrace) {
@@ -271,7 +419,6 @@ export function parseOrSalvageQuestionsJson(rawOutput: string): ParsedQuestion[]
     }
   }
 
-  // Salvage path: extract complete top-level question objects inside the array
   const salvaged: ParsedQuestion[] = [];
   const arrStart = cleaned.indexOf("[");
   if (arrStart === -1) return salvaged;

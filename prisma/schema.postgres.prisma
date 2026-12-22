@@ -187,19 +187,25 @@ model QuestionTag {
 // ==========================================
 
 model Test {
-  id            String   @id @default(cuid())
-  examId        String
-  title         String   // e.g., "Mock Test 1 - IBPS PO Prelims"
-  type          String   // FULL_LENGTH, SECTIONAL, TOPIC_WISE
-  status        String   @default("DRAFT")
-  createdAt     DateTime @default(now())
-  
-  sourcePdfId   String?  // Links this test to the PDF it was extracted from
-  
-  exam          Exam     @relation(fields: [examId], references: [id])
-  testQuestions TestQuestion[]
-  attempts      TestAttempt[]
-  sourcePdf     PdfDocument? @relation(fields: [sourcePdfId], references: [id])
+  id               String   @id @default(cuid())
+  examId           String
+  title            String   // e.g., "Mock Test 1 - IBPS PO Prelims"
+  type             String   // FULL_LENGTH, SECTIONAL, TOPIC_WISE
+  status           String   @default("DRAFT")
+  createdAt        DateTime @default(now())
+
+  sourcePdfId      String?  // Links this test to the PDF it was extracted from
+  ownerUserId      String?  // Null for public system tests; userId or guestId for uploads
+  isPublic         Boolean  @default(true)
+  fileHash         String?  // SHA-256 hash of uploaded source file for deduplication
+  durationMinutes  Int      @default(60)
+  marksPerQuestion Float    @default(1)
+  negativeMarking  Float    @default(0.25)
+
+  exam             Exam     @relation(fields: [examId], references: [id])
+  testQuestions    TestQuestion[]
+  attempts         TestAttempt[]
+  sourcePdf        PdfDocument? @relation(fields: [sourcePdfId], references: [id])
 }
 
 model TestQuestion {
@@ -220,13 +226,15 @@ model TestAttempt {
   endTime       DateTime?
   status        String   @default("IN_PROGRESS") // IN_PROGRESS, COMPLETED
 
-  totalQuestions Int?
-  attempted     Int?
-  correct       Int?
-  incorrect     Int?
-  rawScore      Float?
-  finalScore    Float?
-  accuracy      Float?
+  totalQuestions   Int?
+  attempted        Int?
+  correct          Int?
+  incorrect        Int?
+  rawScore         Float?
+  finalScore       Float?
+  accuracy         Float?
+  marksPerQuestion Float    @default(1)
+  negativeMarking  Float    @default(0.25)
 
   user          User     @relation(fields: [userId], references: [id])
   test          Test     @relation(fields: [testId], references: [id])
@@ -363,6 +371,7 @@ model PdfDocument {
   userId      String
   fileName    String
   filePath    String
+  fileHash    String?
   status      String   @default("UPLOADED") // UPLOADED, PROCESSING, REVIEW_PENDING, COMPLETED, ERROR
   uploadedAt  DateTime @default(now())
   

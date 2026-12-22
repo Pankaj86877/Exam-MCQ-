@@ -1,62 +1,102 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getOrCreateGuestUser } from "@/lib/guest";
+import {
+  getOrCreateViewerUser,
+  guestCookieOptions,
+  canAccessTest,
+} from "@/lib/viewer";
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
   try {
-    const guestUser = await getOrCreateGuestUser();
-
+    const viewer = await getOrCreateViewerUser();
     const { id: testId } = await params;
     const body = await req.json();
-    const userAnswers: Record<string, string> = body.answers || {}; // questionId -> selectedOptionId
+    const userAnswers: Record<string, string> = body.answers || {};
+    const markedForReview: Record<string, boolean> = body.markedForReview || {};
 
-    // 1. Fetch test details with all questions and correct answers
     const test = await prisma.test.findUnique({
       where: { id: testId },
       include: {
         testQuestions: {
+          orderBy: { order: "asc" },
           include: {
             question: {
               include: {
                 options: true,
-              }
-            }
-          }
-        }
-      }
+              },
+            },
+          },
+        },
+      },
     });
 
-    if (!test) {
+    if (!test || !canAccessTest(test, viewer.userId)) {
       return NextResponse.json({ message: "Test not found" }, { status: 404 });
     }
 
+    const marksPerQuestion =
+      typeof body.marksPerQuestion === "number" && body.marksPerQuestion > 0
+        ? body.marksPerQuestion
+        : test.marksPerQuestion;
+    const negativeMarking =
+      typeof body.negativeMarking === "number" && body.negativeMarking >= 0
+        ? body.negativeMarking
+        : test.negativeMarking;
+
     let correct = 0;
     let incorrect = 0;
-    const attempted = Object.keys(userAnswers).length;
+    let attempted = 0;
     const totalQuestions = test.testQuestions.length;
 
-    // 2. Evaluate answers
-    test.testQuestions.forEach((tq) => {
-      const selectedOptionId = userAnswers[tq.question.id];
+    const answerRows: Array<{
+      testQuestionId: string;
+      selectedOptionId: string | null;
+      status: string;
+    }> = [];
+
+    for (const tq of test.testQuestions) {
+      const selectedOptionId = userAnswers[tq.question.id] || null;
+      const isMarked = !!markedForReview[tq.question.id];
+
       if (selectedOptionId) {
-        const selectedOption = tq.question.options.find(o => o.id === selectedOptionId);
-        if (selectedOption && selectedOption.isCorrect) {
-          correct += 1;
-        } else {
-          incorrect += 1;
+        const selectedOption = tq.question.options.find(
+          (o) => o.id === selectedOptionId
+        );
+        if (selectedOption) {
+          attempted += 1;
+          if (selectedOption.isCorrect) {
+            correct += 1;
+          } else {
+            incorrect += 1;
+          }
         }
       }
-    });
 
-    // 3. Calculate score (assuming +1 for correct, -0.25 for incorrect as standard banking exams)
-    const rawScore = correct * 1 - incorrect * 0.25;
-    const finalScore = Math.max(0, rawScore);
+      answerRows.push({
+        testQuestionId: tq.id,
+        selectedOptionId,
+        status: isMarked
+          ? selectedOptionId
+            ? "ANSWERED_AND_MARKED"
+            : "MARKED_FOR_REVIEW"
+          : selectedOptionId
+          ? "ANSWERED"
+          : "SKIPPED",
+      });
+    }
+
+    const rawScore = Number(
+      (correct * marksPerQuestion - incorrect * negativeMarking).toFixed(2)
+    );
+    const finalScore = rawScore;
     const accuracy = attempted > 0 ? (correct / attempted) * 100 : 0;
 
-    // 4. Save Attempt
     const attempt = await prisma.testAttempt.create({
       data: {
-        userId: guestUser.id,
+        userId: viewer.userId,
         testId: test.id,
         status: "COMPLETED",
         endTime: new Date(),
@@ -67,20 +107,40 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         rawScore,
         finalScore,
         accuracy,
-      }
+        marksPerQuestion,
+        negativeMarking,
+        answers: {
+          create: answerRows,
+        },
+      },
     });
 
-    // We can also save individual answers to the `Answer` model for deep analytics later.
-    // For now, returning the attempt is sufficient for the MVP flow.
+    const response = NextResponse.json(
+      {
+        message: "Test submitted",
+        attemptId: attempt.id,
+        score: finalScore,
+        maxScore: Number((totalQuestions * marksPerQuestion).toFixed(2)),
+        correct,
+        incorrect,
+        unanswered: totalQuestions - attempted,
+      },
+      { status: 200 }
+    );
 
-    return NextResponse.json({ 
-      message: "Test submitted", 
-      attemptId: attempt.id,
-      score: finalScore
-    }, { status: 200 });
+    if (viewer.newGuestToken) {
+      response.cookies.set({
+        ...guestCookieOptions(),
+        value: viewer.newGuestToken,
+      });
+    }
 
-  } catch (error: any) {
+    return response;
+  } catch (error: unknown) {
     console.error("Test submit error:", error);
-    return NextResponse.json({ message: "Internal server error" }, { status: 500 });
+    return NextResponse.json(
+      { message: "Unable to submit your test. Please try again." },
+      { status: 500 }
+    );
   }
 }

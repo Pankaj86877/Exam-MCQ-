@@ -51,7 +51,7 @@ export default function AdminClient({ exams }: { exams: any[] }) {
       <header className="px-4 lg:px-6 h-16 flex items-center border-b bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
         <Link className="flex items-center justify-center" href="/dashboard">
           <span className="font-bold text-xl tracking-tight text-slate-900 dark:text-slate-100">
-            BankPrep<span className="text-blue-600 dark:text-blue-500">AI</span> Admin
+            Sarkari Exam <span className="text-blue-600 dark:text-blue-500">Practice</span> Admin
           </span>
         </Link>
         <div className="ml-auto flex gap-4">
