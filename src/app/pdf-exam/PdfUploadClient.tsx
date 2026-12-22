@@ -4,6 +4,7 @@ import { useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SiteHeader from "@/components/SiteHeader";
+import SiteFooter from "@/components/SiteFooter";
 import DeleteTestButton from "@/components/DeleteTestButton";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -184,25 +185,26 @@ export default function PdfUploadClient({
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950 overflow-x-hidden">
+    <div className="flex flex-col min-h-screen bg-background text-foreground overflow-x-hidden">
       <SiteHeader isAuthenticated={isAuthenticated} userName={userName} />
 
-      <main className="flex-1 px-4 py-8 sm:p-8">
+      <main className="flex-1 px-4 py-8 sm:py-12">
         <div className="max-w-3xl mx-auto space-y-8">
-          <div className="text-center">
-            <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-              Turn Any Question Paper Into a Real Exam
+          <div className="text-center space-y-3">
+            <h1 className="text-2xl sm:text-4xl font-bold tracking-tight">
+              Apna paper upload karo,{" "}
+              <span className="nk-gradient-text">exam banao</span>
             </h1>
-            <p className="text-sm sm:text-lg text-slate-500 dark:text-slate-400 mt-3 max-w-2xl mx-auto">
-              Upload a question-paper PDF, Word document (DOC / DOCX), or scanned image — we handle two-column layouts, answer keys, and OCR automatically.
+            <p className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto">
+              PDF, DOC, DOCX ya photo paper daalo — do-column papers, answer key aur scanned images bhi support karta hai.
             </p>
           </div>
 
-          <Card className="border-2 shadow-sm">
+          <Card className="nk-card border shadow-sm">
             <CardHeader className="text-center pb-4">
-              <CardTitle>Upload Question Paper</CardTitle>
+              <CardTitle>Question Paper Upload</CardTitle>
               <CardDescription>
-                Supported formats: PDF, DOC, DOCX, PNG, JPG, WebP (Max {MAX_FILE_SIZE_MB}MB) • Private to your browser or account
+                PDF, DOC, DOCX, PNG, JPG, WebP (Max {MAX_FILE_SIZE_MB}MB) • Aapka paper private rahega
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -329,24 +331,24 @@ export default function PdfUploadClient({
                     size="lg"
                     disabled={!file}
                   >
-                    Upload and Extract Questions
+                    PDF upload karo &amp; sawal nikalo
                   </Button>
                 </div>
               ) : (
                 <div className="py-10 px-4 flex flex-col items-center justify-center">
                   <h3 className="text-lg sm:text-xl font-semibold mb-6">
-                    Processing your question paper...
+                    Paper read ho raha hai...
                   </h3>
                   <div className="w-full max-w-sm space-y-4">
-                    <ProcessingStep title="Document uploaded" active={processingStage >= 1} done={processingStage > 1} />
-                    <ProcessingStep title="Reading columns & layout" active={processingStage >= 2} done={processingStage > 2} />
+                    <ProcessingStep title="File upload ho gayi" active={processingStage >= 1} done={processingStage > 1} />
+                    <ProcessingStep title="Columns aur layout padh rahe hain" active={processingStage >= 2} done={processingStage > 2} />
                     <ProcessingStep
-                      title="Extracting questions & answer key"
+                      title="Sawal aur answer key nikaal rahe hain"
                       active={processingStage >= 1}
                       done={processingStage >= 5}
                       spinner={processingStage >= 1 && processingStage < 5}
                     />
-                    <ProcessingStep title="Ready for review" active={processingStage >= 5} done={processingStage >= 5} />
+                    <ProcessingStep title="Review ke liye ready" active={processingStage >= 5} done={processingStage >= 5} />
                   </div>
                 </div>
               )}
@@ -357,10 +359,10 @@ export default function PdfUploadClient({
           {myTests.length > 0 && (
             <section className="space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xl font-semibold">My Uploaded Papers</h2>
+                <h2 className="text-xl font-bold">Mere Uploaded Papers</h2>
                 {!isAuthenticated && (
-                  <Link href="/signup" className="text-xs text-blue-600 hover:underline whitespace-nowrap">
-                    Sign up to save permanently
+                  <Link href="/signup" className="text-xs font-medium text-primary hover:underline whitespace-nowrap">
+                    Account banao aur save rakho
                   </Link>
                 )}
               </div>
@@ -368,12 +370,12 @@ export default function PdfUploadClient({
                 {myTests.map((t) => (
                   <div
                     key={t.id}
-                    className="rounded-xl border bg-white dark:bg-slate-900 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="nk-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="min-w-0">
                       <h3 className="font-semibold truncate">{t.title}</h3>
-                      <p className="text-xs text-slate-500">
-                        {t.questionCount} questions • Private to you
+                      <p className="text-xs text-muted-foreground">
+                        {t.questionCount} sawal • Sirf aapke liye private
                       </p>
                     </div>
                     <div className="flex gap-2 shrink-0">
@@ -381,7 +383,7 @@ export default function PdfUploadClient({
                         href={`/pdf-exam/configure/${t.id}`}
                         className={buttonVariants({ size: "sm" })}
                       >
-                        Start Exam
+                        Test shuru karo
                       </Link>
                       <DeleteTestButton testId={t.id} title={t.title} />
                     </div>
@@ -392,6 +394,7 @@ export default function PdfUploadClient({
           )}
         </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }

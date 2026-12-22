@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { ArrowLeft } from "lucide-react";
+import NeepankLogo from "@/components/NeepankLogo";
+import ThemeToggle from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -88,24 +90,27 @@ export default function SignupPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 px-4 py-8">
-      <div className="w-full max-w-md mb-6 flex items-center justify-between">
-        <Link href="/" className="font-bold text-lg tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-          Sarkari Exam <span className="text-blue-600 dark:text-blue-500">Practice</span>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background text-foreground px-4 py-8">
+      <div className="w-full max-w-md mb-6 flex items-center justify-between gap-2">
+        <Link href="/" className="inline-flex shrink-0">
+          <NeepankLogo size="md" showToolName />
         </Link>
-        <Link href="/" className="text-sm text-slate-600 hover:text-blue-600 flex items-center gap-1 whitespace-nowrap">
-          <ArrowLeft className="w-4 h-4" />
-          Back to Home
-        </Link>
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <Link href="/" className="text-xs sm:text-sm text-muted-foreground hover:text-primary flex items-center gap-1 whitespace-nowrap">
+            <ArrowLeft className="w-4 h-4" />
+            Home
+          </Link>
+        </div>
       </div>
 
-      <Card className="w-full max-w-md">
+      <Card className="w-full max-w-md nk-card">
         <CardHeader className="space-y-1">
           <CardTitle className="text-2xl font-bold tracking-tight text-center">
-            Create an account
+            Naya account banao
           </CardTitle>
           <CardDescription className="text-center">
-            Save your uploaded question papers, scores, and attempt history
+            Apne papers, scores aur attempts hamesha save rakho
           </CardDescription>
         </CardHeader>
         <CardContent>

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import SiteHeader from "@/components/SiteHeader";
+import SiteFooter from "@/components/SiteFooter";
 import SampleQuestionCard from "@/components/SampleQuestionCard";
 import { buttonVariants } from "@/components/ui/button";
 import { getCurrentViewer } from "@/lib/viewer";
-import { FileUp, Shuffle, CheckSquare } from "lucide-react";
+import { Timer, Shuffle, CheckCircle2, FileUp, Play } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -11,89 +12,97 @@ export default async function Home() {
   const viewer = await getCurrentViewer();
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950 overflow-x-hidden">
+    <div className="flex flex-col min-h-screen bg-background text-foreground overflow-x-hidden">
       <SiteHeader
         isAuthenticated={viewer.kind === "user"}
         userName={viewer.name}
       />
 
       <main className="flex-1">
-        <section className="w-full py-12 md:py-20 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800">
-          <div className="max-w-5xl mx-auto px-4 text-center space-y-6">
-            <h1 className="text-3xl sm:text-5xl md:text-6xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-              Turn Any Question Paper Into a Real Online Exam
+        {/* Hero */}
+        <section className="w-full py-12 sm:py-20 bg-card border-b border-border">
+          <div className="max-w-4xl mx-auto px-4 text-center space-y-6">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-border bg-secondary text-xs font-semibold text-foreground/80">
+              <span className="w-2 h-2 rounded-full nk-gradient-bg" />
+              Neepank • Sarkari Exam Practice
+            </div>
+
+            <h1 className="text-3xl sm:text-5xl md:text-[56px] font-bold tracking-tight leading-[1.12] text-foreground">
+              Apna paper upload karo,{" "}
+              <span className="nk-gradient-text">asli exam jaisa test do</span>
             </h1>
-            <p className="mx-auto max-w-2xl text-slate-600 dark:text-slate-400 text-base sm:text-lg">
-              Upload your SSC, IBPS, SBI, or Railways question paper (PDF, DOC, DOCX, or image). Review extracted questions and answer keys, then practice with timer, shuffle, negative marking, and question-by-question review.
+
+            <p className="mx-auto max-w-xl text-base sm:text-lg text-muted-foreground leading-relaxed">
+              SSC, IBPS, SBI ya Railways — apna PDF, DOC, DOCX ya photo question paper daalo aur turant timer ke saath online mock test do.
             </p>
-            <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2">
-              <Link href="/pdf-exam" className={buttonVariants({ size: "lg" })}>
-                Upload Question Paper
+
+            <div className="flex flex-col sm:flex-row gap-3 justify-center pt-2 max-w-md sm:max-w-none mx-auto">
+              <Link
+                href="/pdf-exam"
+                className={buttonVariants({ size: "lg", className: "w-full sm:w-auto px-7" })}
+              >
+                <FileUp className="w-5 h-5" />
+                PDF upload karo
               </Link>
               <Link
                 href="/mock-tests"
-                className={buttonVariants({ size: "lg", variant: "outline" })}
+                className={buttonVariants({
+                  size: "lg",
+                  variant: "outline",
+                  className: "w-full sm:w-auto px-7",
+                })}
               >
-                Browse Mock Tests
+                <Play className="w-4 h-4" />
+                Mock test do
               </Link>
-            </div>
-
-            <div className="pt-8">
-              <SampleQuestionCard />
             </div>
           </div>
         </section>
 
-        <section className="w-full py-12 md:py-16 bg-slate-50 dark:bg-slate-950">
+        {/* 3 Simple Feature Cards */}
+        <section className="w-full py-12 sm:py-16">
           <div className="max-w-5xl mx-auto px-4">
-            <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="flex flex-col items-center space-y-3 text-center p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                <div className="p-3 bg-blue-100 dark:bg-blue-900/20 rounded-full text-blue-600 dark:text-blue-400">
-                  <FileUp className="w-7 h-7" />
+            <div className="grid gap-5 sm:grid-cols-3">
+              <div className="nk-card p-6 space-y-3">
+                <div className="w-11 h-11 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-[#0070f3] flex items-center justify-center">
+                  <Timer className="w-6 h-6" />
                 </div>
-                <h2 className="text-lg font-bold">Two-Column & Answer Key Parsing</h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Reads single- and two-column question papers in proper question order, detects answer-key pages, and warns about numbering gaps before you start.
+                <h2 className="text-lg font-bold text-foreground">Timer ke saath exam</h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Apna time set karo, sawal mark karo aur poora test asli computer exam ki tarah attempt karo.
                 </p>
               </div>
-              <div className="flex flex-col items-center space-y-3 text-center p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                <div className="p-3 bg-blue-100 dark:bg-blue-900/20 rounded-full text-blue-600 dark:text-blue-400">
-                  <Shuffle className="w-7 h-7" />
+
+              <div className="nk-card p-6 space-y-3">
+                <div className="w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-[#00a86b] flex items-center justify-center">
+                  <Shuffle className="w-6 h-6" />
                 </div>
-                <h2 className="text-lg font-bold">Shuffle & Negative Marking</h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Shuffle both question order and option order on every attempt. Choose 0, -0.25, -0.5, or custom negative marking before starting.
+                <h2 className="text-lg font-bold text-foreground">Random sawal har baar</h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Har attempt mein sawal aur options ka order badal jata hai, taaki har baar nayi practice ho.
                 </p>
               </div>
-              <div className="flex flex-col items-center space-y-3 text-center p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 sm:col-span-2 lg:col-span-1">
-                <div className="p-3 bg-blue-100 dark:bg-blue-900/20 rounded-full text-blue-600 dark:text-blue-400">
-                  <CheckSquare className="w-7 h-7" />
+
+              <div className="nk-card p-6 space-y-3">
+                <div className="w-11 h-11 rounded-xl bg-orange-50 dark:bg-orange-950/50 text-[#e8682f] flex items-center justify-center">
+                  <CheckCircle2 className="w-6 h-6" />
                 </div>
-                <h2 className="text-lg font-bold">Private Uploads & Instant Review</h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Uploaded papers stay private to your browser or account. Review every question after submit with your answer, correct answer, and marks earned.
+                <h2 className="text-lg font-bold text-foreground">Result aur sahi jawab</h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Negative marking ke saath turant score dekho, aur har sawal mein apna aur sahi jawab milao.
                 </p>
               </div>
             </div>
           </div>
+        </section>
+
+        {/* Interactive Sample Question */}
+        <section className="w-full pb-16 px-4">
+          <SampleQuestionCard />
         </section>
       </main>
 
-      <footer className="border-t bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
-        <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col sm:flex-row gap-3 items-center justify-between">
-          <p className="text-xs text-slate-500 dark:text-slate-400 text-center sm:text-left">
-            © 2026 Sarkari Exam Practice. Independent practice tool — not affiliated with SSC, IBPS, SBI, or RBI.
-          </p>
-          <nav className="flex gap-6">
-            <Link className="text-xs text-slate-600 hover:underline underline-offset-4 whitespace-nowrap" href="/terms">
-              Terms of Service
-            </Link>
-            <Link className="text-xs text-slate-600 hover:underline underline-offset-4 whitespace-nowrap" href="/privacy">
-              Privacy
-            </Link>
-          </nav>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

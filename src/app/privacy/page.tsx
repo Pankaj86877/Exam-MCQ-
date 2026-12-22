@@ -1,25 +1,33 @@
 import Link from "next/link";
 import SiteHeader from "@/components/SiteHeader";
+import SiteFooter from "@/components/SiteFooter";
 import { getCurrentViewer } from "@/lib/viewer";
 import { buttonVariants } from "@/components/ui/button";
+
+export const dynamic = "force-dynamic";
 
 export default async function PrivacyPage() {
   const viewer = await getCurrentViewer();
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <SiteHeader isAuthenticated={viewer.kind === "user"} userName={viewer.name} />
-      <main className="flex-1 max-w-3xl mx-auto px-4 py-12 space-y-6">
-        <h1 className="text-3xl font-bold">Privacy Policy</h1>
-        <p className="text-slate-600 dark:text-slate-400">
-          Papers uploaded by a guest visitor or logged-in user are kept strictly private to that browser session or account and are never listed publicly to other visitors.
-        </p>
-        <p className="text-slate-600 dark:text-slate-400">
-          Guest sessions use an HTTP-only cookie solely to keep your uploaded tests and attempts separate from other visitors. You can delete your own uploaded tests at any time.
-        </p>
-        <Link href="/" className={buttonVariants({ variant: "outline" })}>
-          Back to Home
-        </Link>
+      <main className="flex-1 max-w-3xl mx-auto w-full px-4 py-12">
+        <div className="nk-card p-6 sm:p-8 space-y-4">
+          <h1 className="text-2xl sm:text-3xl font-bold">Privacy Policy</h1>
+          <p className="text-muted-foreground leading-relaxed">
+            Aap jo question paper upload karte ho, woh sirf aapke browser session ya account mein private rehta hai. Koi aur visitor aapka uploaded test nahi dekh sakta.
+          </p>
+          <p className="text-muted-foreground leading-relaxed">
+            Guest sessions ke liye sirf ek HTTP-only cookie use hoti hai taaki aapke tests aur attempts alag aur safe rahein. Aap apna test kabhi bhi delete kar sakte ho.
+          </p>
+          <div className="pt-2">
+            <Link href="/" className={buttonVariants({ variant: "outline" })}>
+              Home par wapas jao
+            </Link>
+          </div>
+        </div>
       </main>
+      <SiteFooter />
     </div>
   );
 }

@@ -2,7 +2,8 @@
 
 import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import NeepankLogo from "@/components/NeepankLogo";
+import ThemeToggle from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronRight, Edit2 } from "lucide-react";
@@ -149,27 +150,31 @@ export default function ReviewClient({
     : questions;
 
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50 dark:bg-slate-950 overflow-x-hidden">
-      <header className="px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-2 border-b bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 sticky top-0 z-10">
-        <div className="flex items-center gap-2 min-w-0">
-          <Link href="/" className="font-bold text-base sm:text-xl tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-            Sarkari Exam <span className="text-blue-600 dark:text-blue-500">Practice</span>
-          </Link>
-          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 hidden sm:inline" />
-          <span className="text-sm font-medium hidden sm:inline whitespace-nowrap">Review Extraction</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setFilterUnverified(!filterUnverified)}
-            className="whitespace-nowrap"
-          >
-            {filterUnverified ? "Show All" : "Needs Review"}
-          </Button>
-          <Button size="sm" onClick={handleFinalize} disabled={isFinalizing} className="whitespace-nowrap">
-            {isFinalizing ? "Saving..." : "Save & Configure"}
-          </Button>
+    <div className="flex flex-col min-h-screen bg-background text-foreground overflow-x-hidden">
+      <header className="sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur">
+        <div className="h-[3px] w-full nk-topbar-accent" />
+        <div className="max-w-5xl mx-auto px-4 min-h-15 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <a href="/" className="inline-flex items-center shrink-0">
+              <NeepankLogo size="sm" />
+            </a>
+            <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0 hidden sm:inline" />
+            <span className="text-sm font-medium hidden sm:inline whitespace-nowrap">Sawal Review</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setFilterUnverified(!filterUnverified)}
+              className="whitespace-nowrap"
+            >
+              {filterUnverified ? "Sab dikhao" : "Sirf check wale"}
+            </Button>
+            <Button size="sm" onClick={handleFinalize} disabled={isFinalizing} className="whitespace-nowrap">
+              {isFinalizing ? "Save ho raha..." : "Save & Test setup"}
+            </Button>
+          </div>
         </div>
       </header>
 
