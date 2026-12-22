@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getOrCreateViewerUser, guestCookieOptions } from "@/lib/viewer";
 import { extractAndSaveQuestions } from "@/lib/extract-document";
+import { formatSafeServerError } from "@/lib/error-message";
 import fs from "fs/promises";
 import path from "path";
 
@@ -210,8 +211,10 @@ export async function POST(req: Request) {
         .catch(() => {});
     }
 
-    const message =
-      error instanceof Error ? error.message : "Unable to process this file right now.";
+    const message = formatSafeServerError(
+      error,
+      "Unable to process this file right now."
+    );
     return attachGuestCookie(
       NextResponse.json({ message }, { status: 500 }),
       newGuestToken

@@ -5,6 +5,7 @@ import {
   guestCookieOptions,
   canAccessTest,
 } from "@/lib/viewer";
+import { formatSafeServerError } from "@/lib/error-message";
 
 export async function POST(
   req: Request,
@@ -139,7 +140,12 @@ export async function POST(
   } catch (error: unknown) {
     console.error("Test submit error:", error);
     return NextResponse.json(
-      { message: "Unable to submit your test. Please try again." },
+      {
+        message: formatSafeServerError(
+          error,
+          "Unable to submit your test. Please try again."
+        ),
+      },
       { status: 500 }
     );
   }

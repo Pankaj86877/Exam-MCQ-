@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import { getCurrentViewer } from "@/lib/viewer";
+import { formatSafeServerError } from "@/lib/error-message";
 import { buttonVariants } from "@/components/ui/button";
 import { FileUp, Play } from "lucide-react";
 
@@ -16,7 +17,7 @@ export default async function MockTestsPage() {
     exam: { name: string };
     _count: { testQuestions: number };
   }> = [];
-  let dbError = false;
+  let dbErrorMessage: string | null = null;
   try {
     tests = await prisma.test.findMany({
       where: {
@@ -31,7 +32,10 @@ export default async function MockTestsPage() {
     });
   } catch (err) {
     console.error("Mock tests DB error:", err);
-    dbError = true;
+    dbErrorMessage = formatSafeServerError(
+      err,
+      "Mock tests abhi load nahi ho paaye. Thodi der baad try karo."
+    );
   }
 
   return (
@@ -74,8 +78,8 @@ export default async function MockTestsPage() {
           ))}
           {tests.length === 0 && (
             <div className="col-span-full p-8 text-center nk-card border-dashed text-muted-foreground text-sm">
-              {dbError
-                ? "Mock tests abhi load nahi ho paaye. Thodi der baad try karo."
+              {dbErrorMessage
+                ? dbErrorMessage
                 : "Abhi koi public mock test nahi hai. Apna paper upload karke test banao."}
             </div>
           )}

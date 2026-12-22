@@ -94,7 +94,12 @@ export async function getOrCreateViewerUser(): Promise<{
   isGuest: boolean;
   newGuestToken: string | null;
 }> {
-  const session = await getServerSession(authOptions);
+  let session = null;
+  try {
+    session = await getServerSession(authOptions);
+  } catch (err) {
+    console.warn("getServerSession failed in getOrCreateViewerUser (falling back to guest):", err);
+  }
   if (session?.user?.id) {
     return { userId: session.user.id, isGuest: false, newGuestToken: null };
   }

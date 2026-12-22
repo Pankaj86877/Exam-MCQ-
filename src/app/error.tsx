@@ -24,6 +24,11 @@ export default function GlobalError({
         <p className="text-sm text-muted-foreground leading-relaxed">
           Is page ko load karne mein thodi dikkat aayi. Ek baar phir koshish karo ya home par wapas jao.
         </p>
+        {error?.message && !error.message.includes("Minified React error") && (
+          <p className="text-xs bg-muted/60 border border-border rounded-lg p-3 text-left break-words font-mono text-muted-foreground">
+            {error.message}
+          </p>
+        )}
         {error?.digest && (
           <p className="text-xs font-mono text-muted-foreground">
             Ref: {error.digest}

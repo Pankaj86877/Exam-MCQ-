@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentViewer } from "@/lib/viewer";
 import { extractAndSaveQuestions } from "@/lib/extract-document";
+import { formatSafeServerError } from "@/lib/error-message";
 import fs from "fs/promises";
 import path from "path";
 
@@ -51,8 +52,10 @@ export async function POST(
       })
       .catch(() => {});
 
-    const message =
-      error instanceof Error ? error.message : "Internal server error";
+    const message = formatSafeServerError(
+      error,
+      "Unable to process this document right now."
+    );
     return NextResponse.json({ message }, { status: 500 });
   }
 }

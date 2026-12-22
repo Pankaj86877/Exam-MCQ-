@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getCurrentViewer } from "@/lib/viewer";
+import { formatSafeServerError } from "@/lib/error-message";
 
 export async function POST(
   req: Request,
@@ -133,8 +134,7 @@ export async function POST(
     );
   } catch (error: unknown) {
     console.error("Finalize error:", error);
-    const message =
-      error instanceof Error ? error.message : "Unable to save this exam.";
+    const message = formatSafeServerError(error, "Unable to save this exam.");
     return NextResponse.json({ message }, { status: 500 });
   }
 }

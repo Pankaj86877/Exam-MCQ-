@@ -7,7 +7,12 @@ import AdminClient from "./AdminClient";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  const session = await getServerSession(authOptions);
+  let session = null;
+  try {
+    session = await getServerSession(authOptions);
+  } catch (err) {
+    console.warn("Admin session check failed:", err);
+  }
   if (!session?.user?.id) {
     redirect("/login");
   }

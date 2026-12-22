@@ -7,6 +7,7 @@ import {
   guestEmailFromToken,
   getGuestAssetCounts,
 } from "@/lib/viewer";
+import { formatSafeServerError } from "@/lib/error-message";
 
 export async function GET() {
   try {
@@ -151,8 +152,10 @@ export async function POST(req: Request) {
 
     return NextResponse.json(
       {
-        message:
-          "Unable to create your account right now. Please check your details and try again in a moment.",
+        message: formatSafeServerError(
+          error,
+          "Unable to create your account right now. Please check your details and try again in a moment."
+        ),
       },
       { status: 500 }
     );
